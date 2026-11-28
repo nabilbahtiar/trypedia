@@ -40,6 +40,7 @@ export async function GET(request: Request) {
              cod_location as "codLocation", cod_date as "codDate", cod_time as "codTime", cod_notes as "codNotes",
              payment_method as "paymentMethod", total_price as "totalPrice", 
              seller_income as "sellerIncome",
+             COALESCE(commission_fee, 0) as "commissionFee",
              cancellation_reason as "cancellationReason",
              status, payment_proof_url as "paymentProofUrl",
              payment_verified as "paymentVerified", handover_pin as "handoverPin",

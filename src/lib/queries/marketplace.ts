@@ -501,6 +501,7 @@ export async function getSellerDashboardBundleSSR(sellerId: string, orderTab = "
               cod_location as "codLocation", cod_date as "codDate", cod_time as "codTime", cod_notes as "codNotes",
               payment_method as "paymentMethod", total_price as "totalPrice",
               seller_income as "sellerIncome",
+              COALESCE(commission_fee, 0) as "commissionFee",
               cancellation_reason as "cancellationReason",
               status, payment_proof_url as "paymentProofUrl",
               payment_verified as "paymentVerified", purchase_payment_status as "purchasePaymentStatus", purchase_amount as "purchaseAmount", rental_total_price as "rentalTotalPrice", purchase_service_fee as "purchaseServiceFee", handover_pin as "handoverPin",

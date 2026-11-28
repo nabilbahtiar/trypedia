@@ -3,8 +3,8 @@ import { randomUUID } from "crypto";
 import { pool, query } from "@/lib/db";
 export interface WalletRequest { id:string;kind:'TOPUP'|'WITHDRAW';amount:number;status:string;proofUrl:string|null;bankName:string|null;accountNumber:string|null;accountName:string|null;reason:string|null;createdAt:string;expiresAt:string|null;reviewedAt:string|null;transferReference:string|null }
 export interface FinanceQueueItem { id:string;kind:'ORDER'|'PURCHASE'|'TOPUP'|'WITHDRAW';name:string;title:string;amount:number;proofUrl:string|null;createdAt:string;bankName?:string;accountNumber?:string;accountName?:string;status:string;reason?:string;transferReference?:string }
-export interface FinanceTransaction { transactionId:string;orderId:string;createdAt:string;kind:string;sellerId:string;sellerName:string;buyerId:string;buyerName:string;title:string;paymentMethod:string;totalPayment:number;sellerIncome:number;serviceFee:number;insuranceFee:number }
-export interface AdminFinanceData { serviceIncome:number;insuranceIncome:number;totalIncome:number;daily:{date:string;service:number;insurance:number}[];transactions:FinanceTransaction[];queue:FinanceQueueItem[] }
+export interface FinanceTransaction { transactionId:string;orderId:string;createdAt:string;kind:string;sellerId:string;sellerName:string;buyerId:string;buyerName:string;title:string;paymentMethod:string;totalPayment:number;sellerIncome:number;serviceFee:number;insuranceFee:number;commissionFee:number }
+export interface AdminFinanceData { serviceIncome:number;insuranceIncome:number;commissionIncome:number;totalIncome:number;daily:{date:string;service:number;insurance:number;commission:number}[];transactions:FinanceTransaction[];queue:FinanceQueueItem[] }
 export const validProof=(url:unknown):url is string=>typeof url==='string'&&/^\/api\/media\/proofs\/[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png)$/.test(url);
 export async function getWalletRequests(userId:string):Promise<WalletRequest[]>{
  await query(`WITH expired AS (
@@ -19,17 +19,18 @@ export async function getWalletRequests(userId:string):Promise<WalletRequest[]>{
 export async function getAdminFinance():Promise<AdminFinanceData>{
  const [earnings,orders,purchases,requests,daily,transactions]=await Promise.all([
  query(`SELECT COALESCE(SUM(COALESCE(service_fee,0)+CASE WHEN purchase_payment_status='PAID' THEN COALESCE(purchase_service_fee,0) ELSE 0 END),0) AS service,
- COALESCE(SUM(insurance_fee),0) AS insurance FROM orders WHERE payment_verified=true AND status IN ('DISEWA','SELESAI','SELESAI_DIBELI')`),
+ COALESCE(SUM(insurance_fee),0) AS insurance,
+ COALESCE(SUM(CASE WHEN (order_type='buy' AND status='SELESAI') OR status='SELESAI_DIBELI' THEN COALESCE(commission_fee,0) ELSE 0 END),0) AS commission FROM orders WHERE payment_verified=true AND status IN ('DISEWA','SELESAI','SELESAI_DIBELI')`),
  query(`SELECT o.order_id AS id,'ORDER' AS kind,u.name,o.product_title AS title,o.total_price AS amount,o.payment_proof_url AS "proofUrl",o.created_at AS "createdAt",'PENDING' AS status
  FROM orders o JOIN users u ON u.id=o.user_id WHERE o.payment_method='QRIS' AND NOT o.payment_verified AND o.status='SEDANG_DIKEMAS' AND o.payment_proof_url IS NOT NULL`),
  query(`SELECT o.order_id AS id,'PURCHASE' AS kind,u.name,o.product_title AS title,o.purchase_amount AS amount,o.purchase_payment_proof_url AS "proofUrl",o.created_at AS "createdAt",'PENDING' AS status
  FROM orders o JOIN users u ON u.id=o.user_id WHERE o.status='DISEWA' AND o.purchase_payment_status='PENDING'`),
  query(`SELECT r.id,r.kind,u.name,CASE WHEN r.kind='TOPUP' THEN 'Top Up Saldo' ELSE 'Tarik Saldo' END AS title,r.amount,r.proof_url AS "proofUrl",r.created_at AS "createdAt",r.bank_name AS "bankName",r.account_number AS "accountNumber",r.account_name AS "accountName",r.status,r.reason,r.transfer_reference AS "transferReference"
  FROM wallet_requests r JOIN users u ON u.id=r.user_id WHERE r.status IN ('PENDING','APPROVED','REJECTED') ORDER BY r.created_at DESC LIMIT 200`),
- query(`SELECT TO_CHAR(earned_at AT TIME ZONE 'Asia/Jakarta','YYYY-MM-DD') AS date,SUM(service) AS service,SUM(insurance) AS insurance FROM (
- SELECT COALESCE(rent_started_at,created_at) AS earned_at,COALESCE(service_fee,0) AS service,COALESCE(insurance_fee,0) AS insurance FROM orders
+ query(`SELECT TO_CHAR(earned_at AT TIME ZONE 'Asia/Jakarta','YYYY-MM-DD') AS date,SUM(service) AS service,SUM(insurance) AS insurance,SUM(commission) AS commission FROM (
+ SELECT COALESCE(rent_started_at,created_at) AS earned_at,COALESCE(service_fee,0) AS service,COALESCE(insurance_fee,0) AS insurance,CASE WHEN order_type='buy' AND status='SELESAI' THEN COALESCE(commission_fee,0) ELSE 0 END AS commission FROM orders
  WHERE payment_verified=true AND status IN ('DISEWA','SELESAI','SELESAI_DIBELI')
- UNION ALL SELECT COALESCE(w.created_at,o.created_at),COALESCE(o.purchase_service_fee,0),0 FROM orders o
+ UNION ALL SELECT COALESCE(w.created_at,o.created_at),COALESCE(o.purchase_service_fee,0),0,COALESCE(o.commission_fee,0) FROM orders o
  LEFT JOIN wallet_transactions w ON w.id='purchase_'||o.order_id AND w.user_id=o.user_id
  WHERE o.payment_verified=true AND o.purchase_payment_status='PAID' AND o.status='SELESAI_DIBELI'
  ) revenue GROUP BY 1 ORDER BY 1 DESC LIMIT 30`),
@@ -39,19 +40,20 @@ export async function getAdminFinance():Promise<AdminFinanceData>{
  COALESCE(o.seller_id,p.seller_id) AS "sellerId",COALESCE(s.name,o.seller_name) AS "sellerName",
  o.user_id AS "buyerId",COALESCE(b.name,o.user_name) AS "buyerName",o.product_title AS title,o.payment_method AS "paymentMethod",
  COALESCE(o.rental_total_price,o.total_price) AS "totalPayment",
- o.seller_income-CASE WHEN o.purchase_payment_status='PAID' THEN o.purchase_amount-COALESCE(o.purchase_service_fee,0) ELSE 0 END AS "sellerIncome",
- COALESCE(o.service_fee,0) AS "serviceFee",COALESCE(o.insurance_fee,0) AS "insuranceFee"
+ CASE WHEN o.purchase_payment_status='PAID' THEN COALESCE(o.purchase_rent_paid,o.seller_income) ELSE o.seller_income END AS "sellerIncome",
+ COALESCE(o.service_fee,0) AS "serviceFee",COALESCE(o.insurance_fee,0) AS "insuranceFee",
+ CASE WHEN o.order_type='buy' AND o.status='SELESAI' THEN COALESCE(o.commission_fee,0) ELSE 0 END AS "commissionFee"
  FROM orders o LEFT JOIN products p ON p.id=o.product_id LEFT JOIN users s ON s.id=COALESCE(o.seller_id,p.seller_id) LEFT JOIN users b ON b.id=o.user_id
  WHERE o.payment_verified=true AND o.status IN ('DISEWA','SELESAI','SELESAI_DIBELI')
  UNION ALL
  SELECT 'purchase_'||o.order_id,o.order_id,COALESCE(w.created_at,o.created_at),'Lanjut Beli',COALESCE(o.seller_id,p.seller_id),COALESCE(s.name,o.seller_name),o.user_id,COALESCE(b.name,o.user_name),o.product_title,o.purchase_payment_method,
- o.purchase_amount,o.purchase_amount-COALESCE(o.purchase_service_fee,0),COALESCE(o.purchase_service_fee,0),0
+ o.purchase_amount,GREATEST(0,o.purchase_amount-COALESCE(o.purchase_service_fee,0)-COALESCE(o.commission_fee,0)),COALESCE(o.purchase_service_fee,0),0,COALESCE(o.commission_fee,0)
  FROM orders o LEFT JOIN products p ON p.id=o.product_id LEFT JOIN users s ON s.id=COALESCE(o.seller_id,p.seller_id) LEFT JOIN users b ON b.id=o.user_id
  LEFT JOIN wallet_transactions w ON w.id='purchase_'||o.order_id AND w.user_id=o.user_id
  WHERE o.payment_verified=true AND o.purchase_payment_status='PAID' AND o.status='SELESAI_DIBELI'
  ) entries ORDER BY "createdAt" DESC,"transactionId"`)]);
- const serviceIncome=Number(earnings[0].service),insuranceIncome=Number(earnings[0].insurance);
- return {serviceIncome,insuranceIncome,totalIncome:serviceIncome+insuranceIncome,transactions:JSON.parse(JSON.stringify(transactions.map(row=>({...row,totalPayment:Number(row.totalPayment),sellerIncome:Number(row.sellerIncome),serviceFee:Number(row.serviceFee),insuranceFee:Number(row.insuranceFee)})))),daily:daily.map(row=>({...row,service:Number(row.service),insurance:Number(row.insurance)})),queue:JSON.parse(JSON.stringify([...orders,...purchases,...requests].map(row=>({...row,amount:Number(row.amount)}))))};
+ const serviceIncome=Number(earnings[0].service),insuranceIncome=Number(earnings[0].insurance),commissionIncome=Number(earnings[0].commission);
+ return {serviceIncome,insuranceIncome,commissionIncome,totalIncome:serviceIncome+insuranceIncome+commissionIncome,transactions:JSON.parse(JSON.stringify(transactions.map(row=>({...row,totalPayment:Number(row.totalPayment),sellerIncome:Number(row.sellerIncome),serviceFee:Number(row.serviceFee),insuranceFee:Number(row.insuranceFee),commissionFee:Number(row.commissionFee)})))),daily:daily.map(row=>({...row,service:Number(row.service),insurance:Number(row.insurance),commission:Number(row.commission)})),queue:JSON.parse(JSON.stringify([...orders,...purchases,...requests].map(row=>({...row,amount:Number(row.amount)}))))};
 }
 export class FinanceError extends Error {constructor(message:string,public status=409){super(message);}}
 export async function reviewFinance(adminId:string,kind:string,id:string,decision:string,reason:string,reference:string){
@@ -94,13 +96,13 @@ export async function reviewFinance(adminId:string,kind:string,id:string,decisio
   }else{
    if(order.purchase_payment_status==='PAID'&&decision==='APPROVE'){await client.query('COMMIT');return;}
    if(order.status!=='DISEWA'||order.purchase_payment_status!=='PENDING'||!order.purchase_payment_proof_url)throw new FinanceError('Pembelian tidak menunggu verifikasi.');
-   if(decision==='REJECT')await client.query(`UPDATE orders SET purchase_payment_status='REJECTED',purchase_amount=NULL,purchase_buy_price=NULL,purchase_rent_paid=NULL,purchase_service_fee=NULL,purchase_payment_proof_url=NULL,purchase_rejection_reason=$2 WHERE order_id=$1`,[id,reason]);
+   if(decision==='REJECT')await client.query(`UPDATE orders SET purchase_payment_status='REJECTED',purchase_amount=NULL,purchase_buy_price=NULL,purchase_rent_paid=NULL,purchase_service_fee=NULL,commission_fee=0,purchase_payment_proof_url=NULL,purchase_rejection_reason=$2 WHERE order_id=$1`,[id,reason]);
    else{
-    const amount=Number(order.purchase_amount),sellerAmount=amount-Number(order.purchase_service_fee||0),seller=order.resolved_seller||order.seller_id;
+    const amount=Number(order.purchase_amount),sellerAmount=amount-Number(order.purchase_service_fee||0),saleCommission=Number(order.commission_fee||Math.round(Number(order.purchase_buy_price||0)*0.02)),netSellerTarget=Math.max(0,Number(order.seller_income)+sellerAmount-saleCommission),seller=order.resolved_seller||order.seller_id;
     if(!seller||!Number.isFinite(amount)||amount<=0||sellerAmount<0)throw new FinanceError('Nominal pembayaran tidak valid.');
-    await settleSeller(client,{...order,seller_id:seller},Number(order.seller_income)+sellerAmount);
+    await settleSeller(client,{...order,seller_id:seller},netSellerTarget);
     await client.query(`INSERT INTO wallet_transactions(id,user_id,type,amount,description,status,payment_method) VALUES($1,$2,'PAYMENT',$3,$4,'SUCCESS','QRIS')`,['purchase_'+id,userId,amount,'Pembelian sewa-milik '+id]);
-    await client.query(`UPDATE orders SET status='SELESAI_DIBELI',purchase_payment_status='PAID',total_price=COALESCE(rental_total_price,total_price)+purchase_amount,seller_income=seller_income+$2 WHERE order_id=$1`,[id,sellerAmount]);
+    await client.query(`UPDATE orders SET status='SELESAI_DIBELI',purchase_payment_status='PAID',total_price=COALESCE(rental_total_price,total_price)+purchase_amount,seller_income=$2,commission_fee=$3 WHERE order_id=$1`,[id,netSellerTarget,saleCommission]);
     await client.query('UPDATE products SET stock=0 WHERE id=$1',[order.product_id]);
    }
   }

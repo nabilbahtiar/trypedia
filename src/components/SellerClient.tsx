@@ -1183,7 +1183,11 @@ export default function SellerClient({
                                 {formatRupiah(ord.sellerIncome || ord.totalPrice)}
                               </span>
                               <span className="text-[10px] text-gray-400 block mt-0.5">
-                                ({ord.orderType === "rent" ? `Sewa ${ord.rentDuration || 3} Hari` : "Harga Beli Produk"})
+                                ({ord.status === "SELESAI_DIBELI"
+                                  ? "Sewa-Milik · Potongan 2%"
+                                  : ord.orderType === "rent"
+                                  ? `Sewa ${ord.rentDuration || 3} Hari`
+                                  : "Harga Beli · Potongan 2%"})
                               </span>
                             </div>
                           </div>

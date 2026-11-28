@@ -88,9 +88,10 @@ export async function POST(request: Request) {
       const [paid] = await query("SELECT amount FROM wallet_transactions WHERE id=$1 AND user_id=$2 AND status='SUCCESS'",[walletPaymentId(session.id,orderId),session.id]);
       if (!paid || Number(paid.amount)!==Number(totalPrice)) return NextResponse.json({success:false,message:"Pembayaran saldo belum berhasil."},{status:409});
     }
-    const derivedIncome=Number(orderType==='buy'?sourceProduct.buy_price:rentDuration===1?sourceProduct.rent_price_daily:rentDuration===7?sourceProduct.rent_price_7d:sourceProduct.rent_price_3d);
+    const derivedGross=Number(orderType==='buy'?sourceProduct.buy_price:rentDuration===1?sourceProduct.rent_price_daily:rentDuration===7?sourceProduct.rent_price_7d:sourceProduct.rent_price_3d);
+    const feeCommission=orderType==='buy'?Math.round(Number(sourceProduct.buy_price)*0.02):0;
 
-    const calculatedSellerIncome = derivedIncome;
+    const calculatedSellerIncome = Math.max(0, derivedGross - feeCommission);
 
     const safeProductImage = await persistDataUrlIfNeeded(productImage, "products");
     const safePaymentProofUrl = await persistDataUrlIfNeeded(paymentProofUrl, "proofs");
@@ -134,8 +135,8 @@ export async function POST(request: Request) {
         `INSERT INTO orders (
           order_id, user_id, user_name, product_id, product_title, product_image, seller_name,
           order_type, delivery_option, cod_location, cod_date, cod_time, cod_notes,
-          payment_method, total_price, seller_income, status, payment_proof_url, payment_verified, handover_pin, rent_duration, service_fee, insurance_fee, seller_id, shipping_fee, delivery_distance_km, delivery_address_id, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, CURRENT_TIMESTAMP)
+          payment_method, total_price, seller_income, status, payment_proof_url, payment_verified, handover_pin, rent_duration, service_fee, insurance_fee, commission_fee, seller_id, shipping_fee, delivery_distance_km, delivery_address_id, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, CURRENT_TIMESTAMP)
         ON CONFLICT (order_id) DO UPDATE SET
           status = EXCLUDED.status,
           payment_proof_url = EXCLUDED.payment_proof_url,
@@ -168,7 +169,7 @@ export async function POST(request: Request) {
           isVerified,
           handoverPin,
           rentDuration,
-          feeService, feeInsurance, sourceProduct.seller_id,
+          feeService, feeInsurance, feeCommission, sourceProduct.seller_id,
           deliveryQuote.shippingFee, deliveryOption==='delivery'?deliveryQuote.distanceKm:null,deliveryOption==='delivery'?String(body.deliveryAddressId):null,
         ]
       );

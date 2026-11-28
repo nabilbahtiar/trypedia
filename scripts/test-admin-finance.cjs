@@ -37,6 +37,7 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  const baseline=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
  assert.equal(baseline.transactions.reduce((sum,row)=>sum+row.serviceFee,0),baseline.serviceIncome,'transaction service fees reconcile with summary');
  assert.equal(baseline.transactions.reduce((sum,row)=>sum+row.insuranceFee,0),baseline.insuranceIncome,'transaction insurance fees reconcile with summary');
+ assert.equal(baseline.transactions.reduce((sum,row)=>sum+row.commissionFee,0),baseline.commissionIncome,'transaction commission fees reconcile with summary');
  const seeded=baseline.transactions.filter(row=>/^TRY-SEED-8(0[1-9]|1[01])$/.test(row.orderId));
  assert.equal(seeded.length,11);assert(seeded.every(row=>row.sellerId==='usr_002'&&row.buyerId&&row.insuranceFee>0&&row.serviceFee===2000));
  const adminPage=await fetch('http://localhost:3000/admin',{headers:{cookie:adminCookie},signal:AbortSignal.timeout(20000)});
@@ -74,9 +75,9 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  assert(confirmations.every(result=>result.status===200));assert.equal((await db.query('SELECT status FROM orders WHERE order_id=$1',[order])).rows[0].status,'DIJADWALKAN_DIKIRIM');
  await db.query("UPDATE orders SET status='DISEWA',rent_started_at=NOW() WHERE order_id=$1",[order]);
  const purchase=await api('/api/orders/rental-purchase','POST',{orderId:order,expectedAmount:974000,paymentMethod:'qris',proofUrl:proof});assert.equal(purchase.status,200,JSON.stringify(purchase.data));
- await Promise.all([admin('PURCHASE',order),admin('PURCHASE',order)]);assert.equal(await balance(seller),1000000,'seller only receives remaining product price');assert.equal(await balance(),950000,'external QRIS does not debit wallet');row=(await db.query('SELECT status,total_price FROM orders WHERE order_id=$1',[order])).rows[0];assert.equal(row.status,'SELESAI_DIBELI');assert.equal(Number(row.total_price),1009000);
- const totals=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;assert.equal(totals.serviceIncome-baseline.serviceIncome,4000);assert.equal(totals.insuranceIncome-baseline.insuranceIncome,5000);assert.equal(totals.totalIncome-baseline.totalIncome,9000,'platform earns fees, not seller proceeds');
- const details=totals.transactions.filter(row=>row.orderId===order);assert.equal(details.length,2,'rent and conversion have separate transaction details');assert.equal(details.reduce((sum,row)=>sum+row.totalPayment,0),1009000);assert.equal(details.reduce((sum,row)=>sum+row.sellerIncome,0),1000000);assert(details.every(row=>row.sellerId===seller&&row.buyerId===buyer));
+ await Promise.all([admin('PURCHASE',order),admin('PURCHASE',order)]);assert.equal(await balance(seller),980000,'seller receives product price minus 2% sale commission');assert.equal(await balance(),950000,'external QRIS does not debit wallet');row=(await db.query('SELECT status,total_price,commission_fee FROM orders WHERE order_id=$1',[order])).rows[0];assert.equal(row.status,'SELESAI_DIBELI');assert.equal(Number(row.total_price),1009000);assert.equal(Number(row.commission_fee),20000);
+ const totals=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;assert.equal(totals.serviceIncome-baseline.serviceIncome,4000);assert.equal(totals.insuranceIncome-baseline.insuranceIncome,5000);assert.equal(totals.commissionIncome-baseline.commissionIncome,20000);assert.equal(totals.totalIncome-baseline.totalIncome,29000,'platform earns fees plus 2% sale commission');
+ const details=totals.transactions.filter(row=>row.orderId===order);assert.equal(details.length,2,'rent and conversion have separate transaction details');assert.equal(details.reduce((sum,row)=>sum+row.totalPayment,0),1009000);assert.equal(details.reduce((sum,row)=>sum+row.sellerIncome,0),980000);assert.equal(details.reduce((sum,row)=>sum+row.commissionFee,0),20000);assert(details.every(row=>row.sellerId===seller&&row.buyerId===buyer));
  assert.equal((await api('/api/orders','POST',{...orderData,...delivery,totalPrice:41000,orderId:rejectedOrder,paymentVerified:false,codNotes:'Catatan pengantaran uji'})).status,200);
  const shipment=(await db.query('SELECT shipping_fee,delivery_distance_km,delivery_address_id,cod_date,cod_time,cod_notes FROM orders WHERE order_id=$1',[rejectedOrder])).rows[0];
  assert.equal(Number(shipment.shipping_fee),6000);assert.equal(Number(shipment.delivery_distance_km),0);assert.equal(shipment.delivery_address_id,buyer+'_addr');assert.equal(shipment.cod_notes,'Catatan pengantaran uji');assert.equal(shipment.cod_time,'10:00');
@@ -87,13 +88,13 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  const sellerCookie=await login(seller+'@example.invalid','finance-test123');
  await db.query("UPDATE orders SET status='DIJADWALKAN_DIKIRIM',payment_verified=true,handover_pin='123456',seller_settled_amount=0 WHERE order_id=$1",[rejectedOrder]);
  assert.equal((await api('/api/orders/verify-pin','POST',{orderId:rejectedOrder,pin:'123456'})).status,200);
- assert.equal(await balance(seller),1000000,'rental handover holds funds until completion');
+ assert.equal(await balance(seller),980000,'rental handover holds funds until completion');
  const completed=await Promise.all([api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie),api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie)]);
  assert(completed.every(r=>r.status===200),JSON.stringify(completed));
- assert.equal(await balance(seller),1028000,'rental completion pays product income once without platform fees');
- await db.query("UPDATE orders SET status='DIJADWALKAN_DIKIRIM',order_type='buy',seller_income=1000000,seller_settled_amount=0 WHERE order_id=$1",[rejectedOrder]);
+ assert.equal(await balance(seller),1008000,'rental completion pays 100% rental income with 0% commission');
+ await db.query("UPDATE orders SET status='DIJADWALKAN_DIKIRIM',order_type='buy',seller_income=980000,commission_fee=20000,seller_settled_amount=0 WHERE order_id=$1",[rejectedOrder]);
  const handovers=await Promise.all([api('/api/orders/verify-pin','POST',{orderId:rejectedOrder,pin:'123456'}),api('/api/orders/verify-pin','POST',{orderId:rejectedOrder,pin:'123456'})]);
- assert(handovers.every(r=>r.status===200));assert.equal(await balance(seller),2028000,'direct purchase handover pays once without platform fees');
+ assert(handovers.every(r=>r.status===200));assert.equal(await balance(seller),1988000,'direct purchase handover pays price minus 2% commission');
  console.log('PASS: signed admin/customer authorization, topup pending/approve/reject/expiry, duplicate approval protection, withdrawal reservation/idempotency/completion/rejection/overspending, ordinary QRIS admin approval/rejection, rent-to-own settlement, fee-only platform earnings, disabled legacy bypasses, persisted bank details and live wallet SSR.');
 }finally{
  await db.query('DELETE FROM admin_audit WHERE target_id=ANY($1::text[])',[[...requestIds,order,rejectedOrder]]);

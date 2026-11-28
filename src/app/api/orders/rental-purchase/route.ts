@@ -45,6 +45,8 @@ if(!user.isVerified)return NextResponse.json({success:false,message:'Lengkapi ve
     }
     const serviceFee = Number(order.service_fee);
     const sellerAmount = amount - serviceFee;
+    const saleCommission = Math.round(Number(order.buy_price) * 0.02);
+    const netSellerTarget = Math.max(0, Number(order.seller_income) + sellerAmount - saleCommission);
     const method = body.paymentMethod ?? "wallet";
     if (method !== "wallet" && method !== "qris") {
       await client.query("ROLLBACK");
@@ -58,8 +60,8 @@ if(!user.isVerified)return NextResponse.json({success:false,message:'Lengkapi ve
       }
       await client.query(`UPDATE orders SET purchase_payment_method = 'QRIS', purchase_payment_status = 'PENDING',
         purchase_payment_proof_url = $2, purchase_amount = $3, purchase_buy_price = $4,
-        purchase_rent_paid = seller_income, purchase_service_fee = $5,
-        rental_total_price = COALESCE(rental_total_price, total_price) WHERE order_id = $1`, [order.order_id, proofUrl, amount, order.buy_price, serviceFee]);
+        purchase_rent_paid = seller_income, purchase_service_fee = $5, commission_fee = $6,
+        rental_total_price = COALESCE(rental_total_price, total_price) WHERE order_id = $1`, [order.order_id, proofUrl, amount, order.buy_price, serviceFee, saleCommission]);
       await client.query("COMMIT");
       return NextResponse.json({ success: true, pending: true });
     }
@@ -70,15 +72,15 @@ if(!user.isVerified)return NextResponse.json({success:false,message:'Lengkapi ve
         await client.query("ROLLBACK");
         return NextResponse.json({ success: false, message: "Saldo Dompet TryPedia belum cukup." }, { status: 409 });
       }
-      await settleSeller(client,{...order,seller_id:order.seller_id},Number(order.seller_income)+sellerAmount);
+      await settleSeller(client,{...order,seller_id:order.seller_id},netSellerTarget);
       await client.query(`INSERT INTO wallet_transactions(id,user_id,type,amount,description,status,payment_method) VALUES($1,$2,'PAYMENT',$3,$4,'SUCCESS','Saldo TryPedia')`,['purchase_'+order.order_id,user.id,amount,'Pembelian sewa-milik '+order.order_id]);
     }
     await client.query(`UPDATE orders SET status = 'SELESAI_DIBELI', purchase_payment_status = 'PAID',
       purchase_payment_method = 'Saldo TryPedia', purchase_amount = $2, purchase_buy_price = $3,
-      purchase_rent_paid = seller_income, purchase_service_fee = $4,
+      purchase_rent_paid = seller_income, purchase_service_fee = $4, commission_fee = $6,
       rental_total_price = COALESCE(rental_total_price, total_price),
       total_price = COALESCE(rental_total_price, total_price) + $2,
-      seller_income = seller_income + $5 WHERE order_id = $1`, [order.order_id, amount, order.buy_price, serviceFee, sellerAmount]);
+      seller_income = $5 WHERE order_id = $1`, [order.order_id, amount, order.buy_price, serviceFee, netSellerTarget, saleCommission]);
     await client.query("UPDATE products SET stock = 0 WHERE id = $1", [order.product_id]);
     await client.query("COMMIT");
     return NextResponse.json({ success: true });
