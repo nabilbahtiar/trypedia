@@ -107,6 +107,8 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
   const [isBuyerPinModalOpen, setIsBuyerPinModalOpen] = useState<boolean>(false);
   const [selectedOrderForPinInput, setSelectedOrderForPinInput] = useState<any | null>(null);
   const [pinInput, setPinInput] = useState<string>("");
+  const [handoverPhotos, setHandoverPhotos] = useState<string[]>([]);
+  const [isUploadingHandoverPhotos, setIsUploadingHandoverPhotos] = useState<boolean>(false);
   const [pinError, setPinError] = useState<string | null>(null);
   const [isVerifyingPin, setIsVerifyingPin] = useState<boolean>(false);
 
@@ -418,12 +420,41 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
     }
   };
 
+  const handleHandoverPhotoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const files = Array.from(e.target.files || []);
+    if (!files.length) return;
+    const remainingSlots = Math.max(0, 10 - handoverPhotos.length);
+    const toProcess = files.slice(0, remainingSlots);
+    if (!toProcess.length) return;
+
+    setIsUploadingHandoverPhotos(true);
+    setPinError(null);
+    try {
+      const uploaded: string[] = [];
+      for (const file of toProcess) {
+        const url = await compressAndUploadImage(file, "handover", 1200, 0.8);
+        if (url) uploaded.push(url);
+      }
+      setHandoverPhotos((prev) => [...prev, ...uploaded].slice(0, 10));
+    } catch {
+      setPinError("Gagal mengunggah foto kondisi barang. Coba lagi.");
+    } finally {
+      setIsUploadingHandoverPhotos(false);
+      e.target.value = "";
+    }
+  };
+
   const handleVerifyPin = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!selectedOrderForPinInput || !pinInput) return;
 
     if (pinInput.trim().length !== 6) {
       setPinError("PIN harus terdiri dari 6 digit angka.");
+      return;
+    }
+
+    if (handoverPhotos.length === 0) {
+      setPinError("Unggah minimal 1 foto kondisi barang saat pengambilan.");
       return;
     }
 
@@ -437,6 +468,7 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
         body: JSON.stringify({
           orderId: selectedOrderForPinInput.orderId,
           pin: pinInput.trim(),
+          handoverPhotos,
           userId: user?.id || "usr_001",
         }),
       });
@@ -446,10 +478,11 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
       if (data.success) {
         setIsBuyerPinModalOpen(false);
         setPinInput("");
+        setHandoverPhotos([]);
         setSelectedOrderForPinInput(null);
         await fetchOrders();
         setActiveTab(data.newStatus === "SELESAI" ? "SELESAI" : "DISEWA");
-        alert(data.message || "🎉 Verifikasi serah-terima berhasil! Produk resmi diserahterimakan dan status pesanan kini Disewa.");
+        alert(data.message || "Verifikasi serah-terima berhasil! Kondisi barang tercatat dan pesanan diperbarui.");
       } else {
         setPinError(data.message || "PIN serah terima salah. Pastikan Anda memasukkan 6 digit PIN yang diberikan oleh penjual.");
       }
@@ -971,6 +1004,7 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
                                 onClick={() => {
                                   setSelectedOrderForPinInput(order);
                                   setPinInput("");
+                                  setHandoverPhotos([]);
                                   setPinError(null);
                                   setIsBuyerPinModalOpen(true);
                                 }}
@@ -1253,11 +1287,11 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
           onClick={() => setIsBuyerPinModalOpen(false)}
         >
           <div
-            className="bg-white rounded-2xl w-full max-w-md shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 flex flex-col"
+            className="bg-white rounded-2xl w-full max-w-md max-h-[90vh] shadow-2xl border border-gray-100 overflow-hidden animate-in zoom-in-95 flex flex-col"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header */}
-            <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 to-white">
+            <div className="p-4 sm:p-5 border-b border-gray-100 flex items-center justify-between bg-gradient-to-r from-emerald-50/60 to-white shrink-0">
               <div className="flex items-center gap-2.5">
                 <div className="w-9 h-9 rounded-xl bg-[#03AC0E] text-white flex items-center justify-center shadow-xs">
                   <KeyRound className="w-4 h-4" />
@@ -1281,7 +1315,7 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
             </div>
 
             {/* Body */}
-            <form onSubmit={handleVerifyPin} className="p-5 sm:p-6 space-y-4">
+            <form onSubmit={handleVerifyPin} className="p-5 sm:p-6 space-y-4 overflow-y-auto">
               {/* Product Preview */}
               <div className="flex items-center gap-3 p-2.5 bg-gray-50 rounded-xl border border-gray-200">
                 <img
@@ -1303,7 +1337,7 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
               </div>
 
               <div className="text-xs text-gray-600 leading-relaxed text-center">
-                Masukkan <strong>6 digit PIN</strong> yang diberikan oleh penjual saat menyerahkan produk kepada Anda:
+                Masukkan <strong>6 digit PIN</strong> dari penjual dan unggah <strong>foto kondisi barang</strong> saat diterima:
               </div>
 
               {/* Error message */}
@@ -1337,9 +1371,64 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
                 </span>
               </div>
 
-              {/* Warning Notice */}
-              <div className="bg-amber-50 border border-amber-200/80 p-3 rounded-xl text-[11px] text-amber-900 leading-relaxed">
-                ⚠️ <strong>Perhatian:</strong> Pastikan Anda telah memeriksa fisik barang dan puas dengan kondisinya sebelum memasukkan PIN. Setelah PIN diverifikasi, pesanan akan diselesaikan dan dana otomatis diteruskan ke penjual.
+              {/* Handover Condition Photos Upload (Max 10) */}
+              <div className="space-y-2">
+                <div className="flex items-center justify-between">
+                  <label className="text-xs font-bold text-gray-800">
+                    Foto Kondisi Barang: <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[11px] text-gray-500 font-medium">
+                    {handoverPhotos.length} / 10 Foto
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-4 sm:grid-cols-5 gap-2">
+                  {handoverPhotos.map((photoUrl, idx) => (
+                    <div
+                      key={`${photoUrl.slice(0, 32)}-${idx}`}
+                      className="relative aspect-square rounded-xl overflow-hidden border border-gray-200 bg-gray-50"
+                    >
+                      <img
+                        src={photoUrl}
+                        alt={`Kondisi barang ${idx + 1}`}
+                        className="w-full h-full object-cover"
+                      />
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHandoverPhotos((prev) => prev.filter((_, i) => i !== idx))
+                        }
+                        aria-label="Hapus foto"
+                        className="absolute top-1 right-1 w-5 h-5 rounded-full bg-red-600 text-white flex items-center justify-center shadow-xs hover:bg-red-700 cursor-pointer"
+                      >
+                        <X className="w-3 h-3" />
+                      </button>
+                    </div>
+                  ))}
+
+                  {handoverPhotos.length < 10 && (
+                    <label className="aspect-square rounded-xl border-2 border-dashed border-gray-300 hover:border-[#03AC0E] bg-gray-50 hover:bg-[#EBF8EE]/40 flex flex-col items-center justify-center gap-1 text-gray-500 hover:text-[#03AC0E] transition-colors cursor-pointer">
+                      {isUploadingHandoverPhotos ? (
+                        <Loader2 className="w-4 h-4 animate-spin text-[#03AC0E]" />
+                      ) : (
+                        <>
+                          <Upload className="w-4 h-4" />
+                          <span className="text-[10px] font-semibold text-center leading-tight px-1">
+                            Tambah Foto
+                          </span>
+                        </>
+                      )}
+                      <input
+                        type="file"
+                        accept="image/*"
+                        multiple
+                        disabled={isUploadingHandoverPhotos}
+                        onChange={handleHandoverPhotoUpload}
+                        className="hidden"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
 
               {/* Footer buttons */}
@@ -1353,7 +1442,12 @@ function OrdersContent({ initialUserId = null, initialOrders = null }: OrdersCli
                 </button>
                 <button
                   type="submit"
-                  disabled={isVerifyingPin || pinInput.length !== 6}
+                  disabled={
+                    isVerifyingPin ||
+                    isUploadingHandoverPhotos ||
+                    pinInput.length !== 6 ||
+                    handoverPhotos.length === 0
+                  }
                   className="w-2/3 py-2.5 rounded-xl bg-[#03AC0E] hover:bg-[#02980C] text-white font-bold text-xs shadow-md transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-1.5"
                 >
                   {isVerifyingPin ? (

@@ -11,6 +11,8 @@ const ALLOWED_BUCKETS = new Set([
   "proofs",
   "stores",
   "reviews",
+  "handover",
+  "claims",
   "misc",
 ]);
 
@@ -54,17 +56,22 @@ export async function saveMediaBuffer(
   const filename = `${hash}-${buffer.length}.${ext}`;
 
   const dirPath = path.join(MEDIA_STORAGE_ROOT, safeBucket);
-  await fs.mkdir(dirPath, { recursive: true });
-
-  const filePath = path.join(dirPath, filename);
   try {
-    await fs.access(filePath);
-    // Identical content already stored on disk -> deduplicate cleanly
-  } catch {
-    await fs.writeFile(filePath, buffer);
-  }
+    await fs.mkdir(dirPath, { recursive: true });
 
-  return `/api/media/${safeBucket}/${filename}`;
+    const filePath = path.join(dirPath, filename);
+    try {
+      await fs.access(filePath);
+      // Identical content already stored on disk -> deduplicate cleanly
+    } catch {
+      await fs.writeFile(filePath, buffer);
+    }
+
+    return `/api/media/${safeBucket}/${filename}`;
+  } catch {
+    // Fallback for read-only serverless environments (e.g. Vercel)
+    return `data:${mimeType};base64,${buffer.toString("base64")}`;
+  }
 }
 
 /**

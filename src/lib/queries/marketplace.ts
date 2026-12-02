@@ -495,21 +495,32 @@ export async function getSellerDashboardBundleSSR(sellerId: string, orderTab = "
       ? `%${storeBundle.store.storeName}%`
       : null;
     const ordersRows = await query(
-      `SELECT order_id as "orderId", user_id as "userId", user_name as "userName",
-              product_id as "productId", product_title as "productTitle", product_image as "productImage",
-              seller_name as "sellerName", seller_id as "sellerId", order_type as "orderType", delivery_option as "deliveryOption",
-              cod_location as "codLocation", cod_date as "codDate", cod_time as "codTime", cod_notes as "codNotes",
-              payment_method as "paymentMethod", total_price as "totalPrice",
-              seller_income as "sellerIncome",
-              COALESCE(commission_fee, 0) as "commissionFee",
-              cancellation_reason as "cancellationReason",
-              status, payment_proof_url as "paymentProofUrl",
-              payment_verified as "paymentVerified", purchase_payment_status as "purchasePaymentStatus", purchase_amount as "purchaseAmount", rental_total_price as "rentalTotalPrice", purchase_service_fee as "purchaseServiceFee", handover_pin as "handoverPin",
-              rent_duration as "rentDuration", rent_started_at as "rentStartedAt", rent_end_at as "rentEndAt",
-              created_at as "createdAt"
-       FROM orders
-       WHERE (seller_id = $1 OR ($2::text IS NOT NULL AND seller_name ILIKE $2)) AND status = ANY($3::text[])
-       ORDER BY created_at DESC`,
+      `SELECT o.order_id as "orderId", o.user_id as "userId", o.user_name as "userName",
+              o.product_id as "productId", o.product_title as "productTitle", o.product_image as "productImage",
+              o.seller_name as "sellerName", o.seller_id as "sellerId", o.order_type as "orderType", o.delivery_option as "deliveryOption",
+              o.cod_location as "codLocation", o.cod_date as "codDate", o.cod_time as "codTime", o.cod_notes as "codNotes",
+              o.payment_method as "paymentMethod", o.total_price as "totalPrice",
+              o.seller_income as "sellerIncome",
+              COALESCE(o.commission_fee, 0) as "commissionFee",
+              COALESCE(p.buy_price, 0) as "productBuyPrice",
+              o.cancellation_reason as "cancellationReason",
+              o.status, o.payment_proof_url as "paymentProofUrl",
+              o.payment_verified as "paymentVerified", o.purchase_payment_status as "purchasePaymentStatus", o.purchase_amount as "purchaseAmount", o.rental_total_price as "rentalTotalPrice", o.purchase_service_fee as "purchaseServiceFee", o.handover_pin as "handoverPin",
+              o.rent_duration as "rentDuration", o.rent_started_at as "rentStartedAt", o.rent_end_at as "rentEndAt",
+              o.created_at as "createdAt",
+              cl.id as "claimId", cl.status as "claimStatus", cl.claim_type as "claimType",
+              cl.requested_amount as "claimAmount", cl.admin_reason as "claimAdminReason"
+       FROM orders o
+       LEFT JOIN products p ON p.id = o.product_id
+       LEFT JOIN LATERAL (
+         SELECT id, status, claim_type, requested_amount, admin_reason
+         FROM order_claims
+         WHERE order_claims.order_id = o.order_id
+         ORDER BY created_at DESC
+         LIMIT 1
+       ) cl ON true
+       WHERE (o.seller_id = $1 OR ($2::text IS NOT NULL AND o.seller_name ILIKE $2)) AND o.status = ANY($3::text[])
+       ORDER BY o.created_at DESC`,
       [sellerId, storeNamePattern, statuses]
     );
 
@@ -527,6 +538,8 @@ export async function getSellerDashboardBundleSSR(sellerId: string, orderTab = "
       ...r,
       totalPrice: Number(r.totalPrice) || 0,
       sellerIncome: Number(r.sellerIncome) || 0,
+      productBuyPrice: Number(r.productBuyPrice) || 0,
+      claimAmount: r.claimAmount != null ? Number(r.claimAmount) : null,
       rentStartedAt: r.rentStartedAt ? toIsoString(r.rentStartedAt) : null,
       rentEndAt: r.rentEndAt ? toIsoString(r.rentEndAt) : null,
       createdAt: toIsoString(r.createdAt),

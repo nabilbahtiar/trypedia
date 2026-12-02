@@ -72,7 +72,7 @@ export async function compressImageToBlob(
 
 export async function compressAndUploadImage(
   file: File,
-  bucket: "products" | "avatars" | "addresses" | "proofs" | "stores" | "reviews" | "misc" = "misc",
+  bucket: "products" | "avatars" | "addresses" | "proofs" | "stores" | "reviews" | "handover" | "claims" | "misc" = "misc",
   maxWidth: number = 1200,
   quality: number = 0.82
 ): Promise<string> {

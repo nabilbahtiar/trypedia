@@ -19,7 +19,7 @@ export async function POST(request: Request) {
       }
 
       const urls: string[] = [];
-      for (const file of validFiles.slice(0, 5)) {
+      for (const file of validFiles.slice(0, 10)) {
         const arrayBuf = await file.arrayBuffer();
         const url = await saveMediaBuffer(
           Buffer.from(arrayBuf),
@@ -41,7 +41,7 @@ export async function POST(request: Request) {
 
     if (Array.isArray(dataUrls) && dataUrls.length > 0) {
       const urls = await Promise.all(
-        dataUrls.slice(0, 5).map((d: string) => persistDataUrlIfNeeded(d, bucket))
+        dataUrls.slice(0, 10).map((d: string) => persistDataUrlIfNeeded(d, bucket))
       );
       const validUrls = urls.filter((u): u is string => Boolean(u));
       return NextResponse.json({

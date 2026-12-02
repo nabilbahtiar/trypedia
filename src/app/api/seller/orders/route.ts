@@ -34,35 +34,46 @@ export async function GET(request: Request) {
     const storeName = storeRows[0]?.storeName || "Sneaker Zone Jember";
 
     let sql = `
-      SELECT order_id as "orderId", user_id as "userId", user_name as "userName",
-             product_id as "productId", product_title as "productTitle", product_image as "productImage",
-             seller_name as "sellerName", seller_id as "sellerId", order_type as "orderType", delivery_option as "deliveryOption",
-             cod_location as "codLocation", cod_date as "codDate", cod_time as "codTime", cod_notes as "codNotes",
-             payment_method as "paymentMethod", total_price as "totalPrice", 
-             seller_income as "sellerIncome",
-             COALESCE(commission_fee, 0) as "commissionFee",
-             cancellation_reason as "cancellationReason",
-             status, payment_proof_url as "paymentProofUrl",
-             payment_verified as "paymentVerified", handover_pin as "handoverPin",
-             rent_duration as "rentDuration", rent_started_at as "rentStartedAt", rent_end_at as "rentEndAt",
-             created_at as "createdAt"
-      FROM orders
-      WHERE (seller_id = $1 OR seller_name ILIKE $2)
+      SELECT o.order_id as "orderId", o.user_id as "userId", o.user_name as "userName",
+             o.product_id as "productId", o.product_title as "productTitle", o.product_image as "productImage",
+             o.seller_name as "sellerName", o.seller_id as "sellerId", o.order_type as "orderType", o.delivery_option as "deliveryOption",
+             o.cod_location as "codLocation", o.cod_date as "codDate", o.cod_time as "codTime", o.cod_notes as "codNotes",
+             o.payment_method as "paymentMethod", o.total_price as "totalPrice", 
+             o.seller_income as "sellerIncome",
+             COALESCE(o.commission_fee, 0) as "commissionFee",
+             COALESCE(p.buy_price, 0) as "productBuyPrice",
+             o.cancellation_reason as "cancellationReason",
+             o.status, o.payment_proof_url as "paymentProofUrl",
+             o.payment_verified as "paymentVerified", o.handover_pin as "handoverPin",
+             o.rent_duration as "rentDuration", o.rent_started_at as "rentStartedAt", o.rent_end_at as "rentEndAt",
+             o.created_at as "createdAt",
+             cl.id as "claimId", cl.status as "claimStatus", cl.claim_type as "claimType",
+             cl.requested_amount as "claimAmount", cl.admin_reason as "claimAdminReason"
+      FROM orders o
+      LEFT JOIN products p ON p.id = o.product_id
+      LEFT JOIN LATERAL (
+        SELECT id, status, claim_type, requested_amount, admin_reason
+        FROM order_claims
+        WHERE order_claims.order_id = o.order_id
+        ORDER BY created_at DESC
+        LIMIT 1
+      ) cl ON true
+      WHERE (o.seller_id = $1 OR o.seller_name ILIKE $2)
     `;
 
     const params: any[] = [sellerId, `%${storeName}%`];
 
     if (statusTab === "PERLU_KONFIRMASI") {
-      sql += ` AND status = 'SEDANG_DIKEMAS' AND payment_verified=true`;
+      sql += ` AND o.status = 'SEDANG_DIKEMAS' AND o.payment_verified=true`;
     } else if (statusTab === "DIJADWALKAN_DIKIRIM") {
-      sql += ` AND status = 'DIJADWALKAN_DIKIRIM'`;
+      sql += ` AND o.status = 'DIJADWALKAN_DIKIRIM'`;
     } else if (statusTab === "DISEWA") {
-      sql += ` AND status = 'DISEWA'`;
+      sql += ` AND o.status = 'DISEWA'`;
     } else if (statusTab === "SELESAI") {
-      sql += ` AND status IN ('SELESAI', 'SELESAI_DIBELI')`;
+      sql += ` AND o.status IN ('SELESAI', 'SELESAI_DIBELI')`;
     }
 
-    sql += ` ORDER BY created_at DESC`;
+    sql += ` ORDER BY o.created_at DESC`;
 
     const rows = await query(sql, params);
 
@@ -102,6 +113,8 @@ export async function GET(request: Request) {
       ...r,
       totalPrice: parseFloat(r.totalPrice) || 0,
       sellerIncome: parseFloat(r.sellerIncome) || (parseFloat(r.totalPrice) * 0.9) || 0,
+      productBuyPrice: parseFloat(r.productBuyPrice) || 0,
+      claimAmount: r.claimAmount != null ? parseFloat(r.claimAmount) : null,
     }));
 
     return NextResponse.json({
@@ -130,7 +143,7 @@ if(!user.isVerified)return NextResponse.json({success:false,message:'Lengkapi ve
  await client.query(`INSERT INTO wallet_transactions(id,user_id,type,amount,description,status,payment_method) VALUES($1,$2,'REFUND',$3,$4,'SUCCESS','Saldo TryPedia')`,['ref_'+randomUUID(),order.user_id,order.total_price,'Pengembalian dana pesanan '+orderId]);
  await client.query('UPDATE products SET stock=1 WHERE id=$1',[order.product_id]);
  }
- if(action==='COMPLETE'){await settleSeller(client,{...order,seller_id:user.id},Number(order.seller_income));await client.query("UPDATE orders SET status='SELESAI' WHERE order_id=$1",[orderId]);await client.query('UPDATE products SET stock=1 WHERE id=$1',[order.product_id]);}
+ if(action==='COMPLETE'){const pendingClaim=await client.query("SELECT id FROM order_claims WHERE order_id=$1 AND status='PENDING'",[orderId]);if(pendingClaim.rowCount){await client.query('ROLLBACK');return NextResponse.json({success:false,message:'Pesanan sedang dalam pemeriksaan klaim admin.'},{status:409});}await settleSeller(client,{...order,seller_id:user.id},Number(order.seller_income));await client.query("UPDATE orders SET status='SELESAI' WHERE order_id=$1",[orderId]);await client.query('UPDATE products SET stock=1 WHERE id=$1',[order.product_id]);}
  await client.query('COMMIT');return NextResponse.json({success:true,newStatus:done});
  }catch(error){await client.query('ROLLBACK');console.error(error);return NextResponse.json({success:false,message:'Pesanan gagal diperbarui.'},{status:500});}finally{client.release();}
 }

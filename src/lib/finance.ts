@@ -4,7 +4,8 @@ import { pool, query } from "@/lib/db";
 export interface WalletRequest { id:string;kind:'TOPUP'|'WITHDRAW';amount:number;status:string;proofUrl:string|null;bankName:string|null;accountNumber:string|null;accountName:string|null;reason:string|null;createdAt:string;expiresAt:string|null;reviewedAt:string|null;transferReference:string|null }
 export interface FinanceQueueItem { id:string;kind:'ORDER'|'PURCHASE'|'TOPUP'|'WITHDRAW';name:string;title:string;amount:number;proofUrl:string|null;createdAt:string;bankName?:string;accountNumber?:string;accountName?:string;status:string;reason?:string;transferReference?:string }
 export interface FinanceTransaction { transactionId:string;orderId:string;createdAt:string;kind:string;sellerId:string;sellerName:string;buyerId:string;buyerName:string;title:string;paymentMethod:string;totalPayment:number;sellerIncome:number;serviceFee:number;insuranceFee:number;commissionFee:number }
-export interface AdminFinanceData { serviceIncome:number;insuranceIncome:number;commissionIncome:number;totalIncome:number;daily:{date:string;service:number;insurance:number;commission:number}[];transactions:FinanceTransaction[];queue:FinanceQueueItem[] }
+export interface OrderClaimItem { id:string;orderId:string;productId:string;productTitle:string;productImage:string|null;sellerId:string;sellerName:string;buyerId:string;buyerName:string;buyerEmail:string;buyerPhone:string;buyerVerified:boolean;buyerDocumentType:string|null;hasBuyerIdentityDoc:boolean;handoverPhotos:string[];claimType:'DAMAGED'|'LOST';productBuyPrice:number;requestedAmount:number;description:string;sellerPhotos:string[];status:'PENDING'|'APPROVED'|'REJECTED';adminReason:string|null;reviewedAt:string|null;createdAt:string }
+export interface AdminFinanceData { serviceIncome:number;insuranceIncome:number;commissionIncome:number;totalIncome:number;claimPayouts:number;netBalance:number;daily:{date:string;service:number;insurance:number;commission:number}[];transactions:FinanceTransaction[];queue:FinanceQueueItem[];claims:OrderClaimItem[] }
 export const validProof=(url:unknown):url is string=>typeof url==='string'&&/^\/api\/media\/proofs\/[a-zA-Z0-9_-]+\.(webp|jpg|jpeg|png)$/.test(url);
 export async function getWalletRequests(userId:string):Promise<WalletRequest[]>{
  await query(`WITH expired AS (
@@ -17,7 +18,7 @@ export async function getWalletRequests(userId:string):Promise<WalletRequest[]>{
  return JSON.parse(JSON.stringify(rows.map(row=>({...row,amount:Number(row.amount)}))));
 }
 export async function getAdminFinance():Promise<AdminFinanceData>{
- const [earnings,orders,purchases,requests,daily,transactions]=await Promise.all([
+ const [earnings,orders,purchases,requests,daily,transactions,claimSummary,claimsRows]=await Promise.all([
  query(`SELECT COALESCE(SUM(COALESCE(service_fee,0)+CASE WHEN purchase_payment_status='PAID' THEN COALESCE(purchase_service_fee,0) ELSE 0 END),0) AS service,
  COALESCE(SUM(insurance_fee),0) AS insurance,
  COALESCE(SUM(CASE WHEN (order_type='buy' AND status='SELESAI') OR status='SELESAI_DIBELI' THEN COALESCE(commission_fee,0) ELSE 0 END),0) AS commission FROM orders WHERE payment_verified=true AND status IN ('DISEWA','SELESAI','SELESAI_DIBELI')`),
@@ -51,9 +52,31 @@ export async function getAdminFinance():Promise<AdminFinanceData>{
  FROM orders o LEFT JOIN products p ON p.id=o.product_id LEFT JOIN users s ON s.id=COALESCE(o.seller_id,p.seller_id) LEFT JOIN users b ON b.id=o.user_id
  LEFT JOIN wallet_transactions w ON w.id='purchase_'||o.order_id AND w.user_id=o.user_id
  WHERE o.payment_verified=true AND o.purchase_payment_status='PAID' AND o.status='SELESAI_DIBELI'
- ) entries ORDER BY "createdAt" DESC,"transactionId"`)]);
- const serviceIncome=Number(earnings[0].service),insuranceIncome=Number(earnings[0].insurance),commissionIncome=Number(earnings[0].commission);
- return {serviceIncome,insuranceIncome,commissionIncome,totalIncome:serviceIncome+insuranceIncome+commissionIncome,transactions:JSON.parse(JSON.stringify(transactions.map(row=>({...row,totalPayment:Number(row.totalPayment),sellerIncome:Number(row.sellerIncome),serviceFee:Number(row.serviceFee),insuranceFee:Number(row.insuranceFee),commissionFee:Number(row.commissionFee)})))),daily:daily.map(row=>({...row,service:Number(row.service),insurance:Number(row.insurance),commission:Number(row.commission)})),queue:JSON.parse(JSON.stringify([...orders,...purchases,...requests].map(row=>({...row,amount:Number(row.amount)}))))};
+ ) entries ORDER BY "createdAt" DESC,"transactionId"`),
+ query(`SELECT COALESCE(SUM(requested_amount),0) AS payouts FROM order_claims WHERE status='APPROVED'`),
+ query(`SELECT c.id,c.order_id AS "orderId",c.product_id AS "productId",
+ o.product_title AS "productTitle",o.product_image AS "productImage",
+ c.seller_id AS "sellerId",COALESCE(s.name,o.seller_name) AS "sellerName",
+ c.buyer_id AS "buyerId",COALESCE(b.name,o.user_name) AS "buyerName",
+ COALESCE(b.email,'') AS "buyerEmail",COALESCE(b.phone,'') AS "buyerPhone",
+ COALESCE(b.is_verified,false) AS "buyerVerified",
+ iv.document_type AS "buyerDocumentType",
+ (iv.storage_name IS NOT NULL) AS "hasBuyerIdentityDoc",
+ COALESCE(o.handover_photos,'[]'::jsonb) AS "handoverPhotos",
+ c.claim_type AS "claimType",c.product_buy_price AS "productBuyPrice",
+ c.requested_amount AS "requestedAmount",c.description,
+ COALESCE(c.seller_photos,'[]'::jsonb) AS "sellerPhotos",
+ c.status,c.admin_reason AS "adminReason",
+ c.reviewed_at AS "reviewedAt",c.created_at AS "createdAt"
+ FROM order_claims c
+ JOIN orders o ON o.order_id=c.order_id
+ LEFT JOIN users s ON s.id=c.seller_id
+ LEFT JOIN users b ON b.id=c.buyer_id
+ LEFT JOIN identity_verifications iv ON iv.user_id=c.buyer_id
+ ORDER BY (c.status='PENDING') DESC,c.created_at DESC LIMIT 200`)]);
+ const serviceIncome=Number(earnings[0].service),insuranceIncome=Number(earnings[0].insurance),commissionIncome=Number(earnings[0].commission),totalIncome=serviceIncome+insuranceIncome+commissionIncome,claimPayouts=Number(claimSummary[0]?.payouts||0),netBalance=totalIncome-claimPayouts;
+ const claims:OrderClaimItem[]=JSON.parse(JSON.stringify(claimsRows.map(row=>({...row,productBuyPrice:Number(row.productBuyPrice),requestedAmount:Number(row.requestedAmount),handoverPhotos:Array.isArray(row.handoverPhotos)?row.handoverPhotos:[],sellerPhotos:Array.isArray(row.sellerPhotos)?row.sellerPhotos:[]}))));
+ return {serviceIncome,insuranceIncome,commissionIncome,totalIncome,claimPayouts,netBalance,transactions:JSON.parse(JSON.stringify(transactions.map(row=>({...row,totalPayment:Number(row.totalPayment),sellerIncome:Number(row.sellerIncome),serviceFee:Number(row.serviceFee),insuranceFee:Number(row.insuranceFee),commissionFee:Number(row.commissionFee)})))),daily:daily.map(row=>({...row,service:Number(row.service),insurance:Number(row.insurance),commission:Number(row.commission)})),queue:JSON.parse(JSON.stringify([...orders,...purchases,...requests].map(row=>({...row,amount:Number(row.amount)})))),claims};
 }
 export class FinanceError extends Error {constructor(message:string,public status=409){super(message);}}
 export async function reviewFinance(adminId:string,kind:string,id:string,decision:string,reason:string,reference:string){
@@ -111,5 +134,69 @@ export async function reviewFinance(adminId:string,kind:string,id:string,decisio
  await client.query('INSERT INTO admin_audit(id,admin_id,kind,target_id,decision,reason) VALUES($1,$2,$3,$4,$5,$6)',['audit_'+randomUUID(),adminId,kind,id,decision,reason||null]);
  await client.query(`INSERT INTO notifications(id,user_id,title,message,href) VALUES($1,$2,$3,$4,$5)`,['ntf_'+randomUUID(),userId,kind==='WITHDRAW'?'Status penarikan saldo':kind==='TOPUP'?'Status top up':'Status pembayaran',message,kind==='ORDER'?'/orders':kind==='PURCHASE'?'/orders/'+encodeURIComponent(id)+'/payment':'/wallet']);
  await client.query('COMMIT');
+ }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
+}
+
+export async function reviewClaim(adminId:string,claimId:string,decision:string,reason:string){
+ if(!claimId||!['APPROVE','REJECT'].includes(decision))throw new FinanceError('Pilihan tidak valid.',400);
+ if(decision==='REJECT'&&!reason.trim())throw new FinanceError('Isi alasan penolakan klaim.',400);
+ const client=await pool.connect();
+ try{
+  await client.query('BEGIN');
+  const admin=await client.query("SELECT id FROM users WHERE id=$1 AND role='SUPERADMIN'",[adminId]);
+  if(!admin.rowCount)throw new FinanceError('Akses ditolak.',403);
+  const {rows}=await client.query(
+   `SELECT c.*,o.product_id AS ord_product_id,o.product_title FROM order_claims c JOIN orders o ON o.order_id=c.order_id WHERE c.id=$1 FOR UPDATE OF c,o`,
+   [claimId]
+  );
+  const claim=rows[0];
+  if(!claim)throw new FinanceError('Pengajuan klaim tidak ditemukan.',404);
+  const target=decision==='APPROVE'?'APPROVED':'REJECTED';
+  if(claim.status===target){await client.query('COMMIT');return;}
+  if(claim.status!=='PENDING')throw new FinanceError('Pengajuan klaim sudah diproses.');
+  const amount=Number(claim.requested_amount);
+  const label=claim.claim_type==='LOST'?'barang hilang/dicuri':'barang rusak';
+  if(decision==='APPROVE'){
+   await client.query(
+    `INSERT INTO user_wallets(user_id,balance) VALUES($1,$2) ON CONFLICT(user_id) DO UPDATE SET balance=user_wallets.balance+$2,updated_at=NOW()`,
+    [claim.seller_id,amount]
+   );
+   await client.query(
+    `INSERT INTO wallet_transactions(id,user_id,type,amount,description,status,payment_method) VALUES($1,$2,'INCOME',$3,$4,'SUCCESS','Klaim Proteksi TryPedia') ON CONFLICT(id) DO NOTHING`,
+    ['claim_'+claim.id,claim.seller_id,amount,`Pencairan klaim ${label} pesanan ${claim.order_id}`]
+   );
+   if(claim.claim_type==='LOST'){
+    await client.query("UPDATE orders SET status='SELESAI' WHERE order_id=$1",[claim.order_id]);
+    await client.query('UPDATE products SET stock=0 WHERE id=$1',[claim.ord_product_id]);
+   }
+  }
+  await client.query(
+   'UPDATE order_claims SET status=$2,admin_reason=$3,reviewed_at=NOW(),reviewed_by=$4 WHERE id=$1',
+   [claim.id,target,decision==='REJECT'?reason.trim():null,adminId]
+  );
+  await client.query(
+   'INSERT INTO admin_audit(id,admin_id,kind,target_id,decision,reason) VALUES($1,$2,$3,$4,$5,$6)',
+   ['audit_'+randomUUID(),adminId,'CLAIM',claim.id,decision,reason.trim()||null]
+  );
+  await client.query(
+   `INSERT INTO notifications(id,user_id,title,message,href) VALUES($1,$2,$3,$4,$5),($6,$7,$8,$9,$10)`,
+   [
+    'ntf_'+randomUUID(),
+    claim.seller_id,
+    'Status Klaim Barang',
+    decision==='APPROVE'
+     ? `Klaim ${label} pesanan ${claim.order_id} disetujui. Dana sebesar Rp ${amount.toLocaleString('id-ID')} telah masuk ke saldo dompet Anda.`
+     : `Klaim ${label} pesanan ${claim.order_id} ditolak: ${reason.trim()}`,
+    '/seller?tab=orders',
+    'ntf_'+randomUUID(),
+    claim.buyer_id,
+    'Keputusan Klaim Pesanan',
+    decision==='APPROVE'
+     ? `Klaim ${label} untuk pesanan ${claim.order_id} telah disetujui admin.`
+     : `Klaim ${label} untuk pesanan ${claim.order_id} ditolak admin.`,
+    '/orders',
+   ]
+  );
+  await client.query('COMMIT');
  }catch(error){await client.query('ROLLBACK');throw error;}finally{client.release();}
 }
