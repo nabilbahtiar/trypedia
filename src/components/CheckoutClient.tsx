@@ -1909,7 +1909,7 @@ function CheckoutContent({
                     </span>
                   ) : voucherAvailable ? (
                     <span className="text-xs font-semibold text-[#03AC0E]">
-                      Pilih Voucher
+                      1 Voucher
                     </span>
                   ) : (
                     <span className="text-xs text-gray-400">
@@ -2157,7 +2157,7 @@ function CheckoutContent({
                   if (!voucherAvailable) return;
                   setDraftUseVoucher((prev) => !prev);
                 }}
-                className={`w-full text-left flex items-stretch rounded-xl border overflow-hidden bg-white transition-all shadow-2xs ${
+                className={`relative w-full text-left flex items-stretch rounded-xl border overflow-hidden bg-white transition-all shadow-2xs ${
                   !voucherAvailable
                     ? "border-gray-200 opacity-60 cursor-not-allowed"
                     : draftUseVoucher
@@ -2165,6 +2165,17 @@ function CheckoutContent({
                     : "border-gray-200 hover:border-gray-300 cursor-pointer"
                 }`}
               >
+                {/* Badge Jumlah Voucher (x1) */}
+                <span
+                  className={`absolute top-0 right-0 rounded-bl-xl px-2.5 py-0.5 text-[10.5px] font-extrabold ${
+                    voucherAvailable
+                      ? "bg-[#EBF8EE] text-[#03AC0E]"
+                      : "bg-gray-100 text-gray-500"
+                  }`}
+                >
+                  {voucherAvailable ? "x1" : "x0"}
+                </span>
+
                 {/* Stub Kiri Bergigi */}
                 <div
                   className={`relative w-26 sm:w-28 shrink-0 flex flex-col items-center justify-center px-2.5 py-4 text-white text-center ${
@@ -2190,18 +2201,15 @@ function CheckoutContent({
                 </div>
 
                 {/* Isi Detail Voucher */}
-                <div className="flex-1 p-3.5 flex items-center justify-between gap-3 min-w-0">
+                <div className="flex-1 p-3.5 pr-4 flex items-center justify-between gap-3 min-w-0">
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-gray-900 leading-snug">
+                    <p className="text-sm font-bold text-gray-900 leading-snug pr-6">
                       Diskon 5% s.d. Rp 20.000
                     </p>
                     <p className="text-xs text-gray-600 mt-0.5">
                       {BIRTHDAY_VOUCHER.title}
                     </p>
-                    <span className="inline-block mt-1.5 px-2 py-0.5 rounded border border-[#03AC0E]/40 bg-[#EBF8EE] text-[#03AC0E] text-[10px] font-semibold">
-                      Berlaku 1x / Akun
-                    </span>
-                    <p className="text-[11px] text-gray-500 mt-1.5">
+                    <p className="text-[11px] text-gray-500 mt-2">
                       {voucherExpired
                         ? "Masa berlaku berakhir"
                         : voucherUsed
