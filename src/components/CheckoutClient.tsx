@@ -2150,88 +2150,82 @@ function CheckoutContent({
             <div className="p-4 overflow-y-auto flex-1 space-y-3">
               <p className="text-xs font-bold text-gray-900">Diskon</p>
 
-              <button
-                type="button"
-                disabled={!voucherAvailable}
-                onClick={() => {
-                  if (!voucherAvailable) return;
-                  setDraftUseVoucher((prev) => !prev);
-                }}
-                className={`relative w-full text-left flex items-stretch rounded-xl border overflow-hidden bg-white transition-all shadow-2xs ${
-                  !voucherAvailable
-                    ? "border-gray-200 opacity-60 cursor-not-allowed"
-                    : draftUseVoucher
-                    ? "border-[#03AC0E] ring-1 ring-[#03AC0E]/30 cursor-pointer"
-                    : "border-gray-200 hover:border-gray-300 cursor-pointer"
-                }`}
-              >
-                {/* Badge Jumlah Voucher (x1) */}
-                <span
-                  className={`absolute top-0 right-0 rounded-bl-xl px-2.5 py-0.5 text-[10.5px] font-extrabold ${
-                    voucherAvailable
-                      ? "bg-[#EBF8EE] text-[#03AC0E]"
-                      : "bg-gray-100 text-gray-500"
+              {voucherAvailable ? (
+                <button
+                  type="button"
+                  onClick={() => setDraftUseVoucher((prev) => !prev)}
+                  className={`relative w-full text-left flex items-stretch rounded-xl border overflow-hidden bg-white transition-all shadow-2xs cursor-pointer ${
+                    draftUseVoucher
+                      ? "border-[#03AC0E] ring-1 ring-[#03AC0E]/30"
+                      : "border-gray-200 hover:border-gray-300"
                   }`}
                 >
-                  {voucherAvailable ? "x1" : "x0"}
-                </span>
-
-                {/* Stub Kiri Bergigi */}
-                <div
-                  className={`relative w-26 sm:w-28 shrink-0 flex flex-col items-center justify-center px-2.5 py-4 text-white text-center ${
-                    voucherAvailable ? "bg-[#03AC0E]" : "bg-gray-400"
-                  }`}
-                >
-                  <div
-                    className="absolute left-0 top-0 bottom-0 w-1.5"
-                    style={{
-                      backgroundImage:
-                        "radial-gradient(circle at 0 6px, #F7F8FA 3px, transparent 3.5px)",
-                      backgroundSize: "6px 12px",
-                      backgroundRepeat: "repeat-y",
-                    }}
-                  />
-                  <Ticket className="w-6 h-6 mb-1" />
-                  <span className="text-[11px] font-extrabold tracking-wide leading-tight">
-                    DISKON 5%
+                  {/* Badge Jumlah Voucher (x1) */}
+                  <span className="absolute top-0 right-0 rounded-bl-xl px-2.5 py-0.5 text-[10.5px] font-extrabold bg-[#EBF8EE] text-[#03AC0E]">
+                    x1
                   </span>
-                  <span className="text-[9.5px] font-medium text-white/90 mt-0.5 leading-tight">
-                    ULTAH TRYPEDIA
-                  </span>
-                </div>
 
-                {/* Isi Detail Voucher */}
-                <div className="flex-1 p-3.5 pr-4 flex items-center justify-between gap-3 min-w-0">
-                  <div className="min-w-0">
-                    <p className="text-sm font-bold text-gray-900 leading-snug pr-6">
-                      Diskon 5% s.d. Rp 20.000
-                    </p>
-                    <p className="text-xs text-gray-600 mt-0.5">
-                      {BIRTHDAY_VOUCHER.title}
-                    </p>
-                    <p className="text-[11px] text-gray-500 mt-2">
-                      {voucherExpired
-                        ? "Masa berlaku berakhir"
-                        : voucherUsed
-                        ? "Sudah digunakan"
-                        : "Hingga 05.12.2026"}
-                    </p>
+                  {/* Stub Kiri Bergigi */}
+                  <div className="relative w-26 sm:w-28 shrink-0 flex flex-col items-center justify-center px-2.5 py-4 text-white text-center bg-[#03AC0E]">
+                    <div
+                      className="absolute left-0 top-0 bottom-0 w-1.5"
+                      style={{
+                        backgroundImage:
+                          "radial-gradient(circle at 0 6px, #F7F8FA 3px, transparent 3.5px)",
+                        backgroundSize: "6px 12px",
+                        backgroundRepeat: "repeat-y",
+                      }}
+                    />
+                    <Ticket className="w-6 h-6 mb-1" />
+                    <span className="text-[11px] font-extrabold tracking-wide leading-tight">
+                      DISKON 5%
+                    </span>
+                    <span className="text-[9.5px] font-medium text-white/90 mt-0.5 leading-tight">
+                      ULTAH TRYPEDIA
+                    </span>
                   </div>
 
-                  {/* Radio Selector */}
-                  <div
-                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
-                      draftUseVoucher && voucherAvailable
-                        ? "bg-[#03AC0E] text-white"
-                        : "border-2 border-gray-300 bg-white"
-                    }`}
-                  >
-                    {draftUseVoucher && voucherAvailable && (
-                      <Check className="w-3.5 h-3.5 stroke-[3]" />
-                    )}
+                  {/* Isi Detail Voucher */}
+                  <div className="flex-1 p-3.5 pr-4 flex items-center justify-between gap-3 min-w-0">
+                    <div className="min-w-0">
+                      <p className="text-sm font-bold text-gray-900 leading-snug pr-6">
+                        Diskon 5% s.d. Rp 20.000
+                      </p>
+                      <p className="text-xs text-gray-600 mt-0.5">
+                        {BIRTHDAY_VOUCHER.title}
+                      </p>
+                      <p className="text-[11px] text-gray-500 mt-2">
+                        Hingga 05.12.2026
+                      </p>
+                    </div>
+
+                    {/* Radio Selector */}
+                    <div
+                      className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                        draftUseVoucher
+                          ? "bg-[#03AC0E] text-white"
+                          : "border-2 border-gray-300 bg-white"
+                      }`}
+                    >
+                      {draftUseVoucher && (
+                        <Check className="w-3.5 h-3.5 stroke-[3]" />
+                      )}
+                    </div>
                   </div>
+                </button>
+              ) : (
+                <div className="rounded-xl border border-gray-200 bg-white py-10 px-4 text-center">
+                  <Ticket className="w-8 h-8 text-gray-300 mx-auto mb-2" />
+                  <p className="text-xs font-semibold text-gray-700">
+                    Tidak ada voucher yang tersedia
+                  </p>
+                  <p className="text-[11px] text-gray-400 mt-1">
+                    {voucherUsed
+                      ? "Voucher sudah digunakan pada pesanan sebelumnya."
+                      : "Masa berlaku promo voucher telah berakhir."}
+                  </p>
                 </div>
-              </button>
+              )}
             </div>
 
             {/* Footer Modal */}
