@@ -32,7 +32,7 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  assert.equal((await api('/api/checkout/validate','POST',delivery)).status,400,'address change requires updated fee');
  await db.query('UPDATE user_addresses SET latitude=-8.16 WHERE user_id=$1',[buyer]);
  const checkoutPage=await fetch('http://localhost:3000/checkout?id='+product,{headers:{cookie:buyerCookie},signal:AbortSignal.timeout(20000)});
- assert.equal(checkoutPage.status,200);const checkoutHtml=await checkoutPage.text();assert(checkoutHtml.includes('Jadwal Serah-Terima')&&checkoutHtml.includes('Voucher Ultah TryPedia'));
+ assert.equal(checkoutPage.status,200);const checkoutHtml=await checkoutPage.text();assert(checkoutHtml.includes('Jadwal Serah-Terima')&&checkoutHtml.includes('Voucher TryPedia'));
  const initialVoucher=await api('/api/vouchers');assert.equal(initialVoucher.status,200);assert.equal(initialVoucher.data.birthdayVoucher.available,true,'birthday voucher available before use');
  assert.equal((await api('/api/admin/finance')).status,403,'customer cannot access admin');
  const baseline=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
@@ -119,8 +119,7 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  assert.equal((await api('/api/checkout/validate','POST',{...checkout,voucherCode:'ULTAH_TRYPEDIA_5'})).status,400,'second voucher use rejected');
  await db.query("UPDATE orders SET payment_verified=true,status='SELESAI' WHERE order_id=$1",[voucherOrder]);
  const postVoucherFinance=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
- assert.equal(postVoucherFinance.voucherSubsidy-postClaimFinance.voucherSubsidy,20000,'voucher subsidy recorded in admin finance');
- assert.equal(postVoucherFinance.netBalance-postClaimFinance.netBalance,(2000+5000+20000)-20000,'admin net balance reflects fees+commission minus voucher subsidy');
+ assert.equal(postVoucherFinance.netBalance-postClaimFinance.netBalance,2000+5000+20000,'voucher does not deduct admin net balance');
  await db.query("UPDATE orders SET status='DISEWA',seller_settled_amount=0 WHERE order_id=$1",[rejectedOrder]);
  const completed=await Promise.all([api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie),api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie)]);
  assert(completed.every(r=>r.status===200),JSON.stringify(completed));

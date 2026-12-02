@@ -509,6 +509,10 @@ function CheckoutContent({
   const [useCoins, setUseCoins] = useState<boolean>(false);
   const [voucherStatus, setVoucherStatus] = useState<UserVoucherStatus | null>(initialVoucherStatus ?? null);
   const [useVoucher, setUseVoucher] = useState<boolean>(false);
+  const [isVoucherModalOpen, setIsVoucherModalOpen] = useState<boolean>(false);
+  const [draftUseVoucher, setDraftUseVoucher] = useState<boolean>(false);
+  const [voucherCodeInput, setVoucherCodeInput] = useState<string>("");
+  const [voucherCodeError, setVoucherCodeError] = useState<string>("");
 
   useEffect(() => {
     const targetUserId = user?.id || initialUserId;
@@ -1875,59 +1879,46 @@ function CheckoutContent({
                 Ringkasan Belanja
               </h2>
 
-              {/* Opsi Voucher Ultah TryPedia */}
-              <div
-                className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 shadow-2xs transition-colors ${
-                  useVoucher && voucherAvailable
-                    ? "border-[#03AC0E]/40 bg-[#EBF8EE]"
-                    : "border-gray-200 bg-gray-50/70"
+              {/* Baris Pilih Voucher TryPedia (Marketplace Style) */}
+              <button
+                type="button"
+                disabled={isLocked}
+                onClick={() => {
+                  setDraftUseVoucher(useVoucher && voucherAvailable);
+                  setVoucherCodeInput("");
+                  setVoucherCodeError("");
+                  setIsVoucherModalOpen(true);
+                }}
+                className={`w-full p-3 rounded-xl border border-gray-200 hover:border-[#03AC0E]/60 bg-white flex items-center justify-between gap-2.5 transition-colors shadow-2xs ${
+                  isLocked ? "cursor-not-allowed opacity-50" : "cursor-pointer"
                 }`}
               >
                 <div className="flex items-center gap-2.5 min-w-0">
-                  <div
-                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 shadow-xs ${
-                      voucherAvailable
-                        ? "bg-[#03AC0E] text-white"
-                        : "bg-gray-300 text-white"
-                    }`}
-                  >
+                  <div className="w-8 h-8 rounded-lg bg-[#EBF8EE] text-[#03AC0E] flex items-center justify-center shrink-0">
                     <Ticket className="w-4 h-4" />
                   </div>
-                  <div className="min-w-0">
-                    <span className="text-xs font-bold text-gray-900 block truncate">
-                      {BIRTHDAY_VOUCHER.title}
-                    </span>
-                    <span className="text-[11px] text-gray-600 block">
-                      {voucherExpired ? (
-                        "Masa berlaku berakhir"
-                      ) : voucherUsed ? (
-                        "Sudah digunakan"
-                      ) : (
-                        <>
-                          Diskon 5% maks. Rp 20.000 (<strong>-{formatRupiah(potentialVoucherDiscount)}</strong>) · Berakhir 5 Des 2026
-                        </>
-                      )}
-                    </span>
-                  </div>
+                  <span className="text-xs font-bold text-gray-900 truncate">
+                    Voucher TryPedia
+                  </span>
                 </div>
 
-                <label
-                  className={`relative inline-flex items-center shrink-0 ${
-                    isLocked || !voucherAvailable
-                      ? "cursor-not-allowed opacity-50"
-                      : "cursor-pointer"
-                  }`}
-                >
-                  <input
-                    type="checkbox"
-                    checked={useVoucher && voucherAvailable}
-                    disabled={isLocked || !voucherAvailable}
-                    onChange={(e) => setUseVoucher(e.target.checked)}
-                    className="sr-only peer"
-                  />
-                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#03AC0E] disabled:opacity-50"></div>
-                </label>
-              </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {useVoucher && voucherAvailable ? (
+                    <span className="inline-flex items-center px-2 py-0.5 rounded-md border border-[#03AC0E]/50 bg-[#EBF8EE] text-[#03AC0E] text-[11px] font-bold">
+                      -{formatRupiah(voucherDiscount)}
+                    </span>
+                  ) : voucherAvailable ? (
+                    <span className="text-xs font-semibold text-[#03AC0E]">
+                      Pilih Voucher
+                    </span>
+                  ) : (
+                    <span className="text-xs text-gray-400">
+                      {voucherUsed ? "Sudah digunakan" : "Tidak tersedia"}
+                    </span>
+                  )}
+                  <ChevronRight className="w-4 h-4 text-gray-400 shrink-0" />
+                </div>
+              </button>
 
               {/* Opsi Tukarkan Koin TryPedia */}
               <div className="p-3 rounded-xl border border-amber-200/90 bg-gradient-to-r from-amber-50/80 to-yellow-50/60 flex items-center justify-between gap-2.5 shadow-2xs">
@@ -2078,6 +2069,196 @@ function CheckoutContent({
           </div>
         </div>
       </main>
+
+      {/* Modal Pilih Voucher TryPedia */}
+      {isVoucherModalOpen && (
+        <div
+          className="fixed inset-0 z-60 flex items-center justify-center p-4 bg-black/60 backdrop-blur-xs"
+          onClick={() => setIsVoucherModalOpen(false)}
+        >
+          <div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Pilih Voucher TryPedia"
+            className="bg-[#F7F8FA] rounded-2xl w-full max-w-md max-h-[88vh] flex flex-col shadow-2xl border border-gray-200 overflow-hidden"
+            onClick={(e) => e.stopPropagation()}
+          >
+            {/* Header Modal */}
+            <div className="px-5 py-4 bg-white border-b border-gray-200 flex items-center justify-between shrink-0">
+              <h3 className="text-base font-bold text-gray-900">
+                Pilih Voucher TryPedia
+              </h3>
+              <button
+                type="button"
+                onClick={() => setIsVoucherModalOpen(false)}
+                aria-label="Tutup modal voucher"
+                className="w-8 h-8 rounded-full hover:bg-gray-100 flex items-center justify-center text-gray-500 cursor-pointer"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Input Kode Voucher */}
+            <div className="p-4 bg-white border-b border-gray-200 shrink-0">
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  const normalized = voucherCodeInput.trim().toUpperCase().replace(/\s+/g, "");
+                  if (!normalized) return;
+                  const validCodes = [BIRTHDAY_VOUCHER.code, "ULTAHTRYPEDIA", "ULTAHTRYPEDIA5"];
+                  if (!validCodes.includes(normalized)) {
+                    setVoucherCodeError("Kode voucher tidak ditemukan.");
+                    return;
+                  }
+                  if (voucherExpired) {
+                    setVoucherCodeError("Masa berlaku voucher telah berakhir.");
+                    return;
+                  }
+                  if (voucherUsed) {
+                    setVoucherCodeError("Voucher sudah pernah digunakan.");
+                    return;
+                  }
+                  setVoucherCodeError("");
+                  setDraftUseVoucher(true);
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  value={voucherCodeInput}
+                  onChange={(e) => {
+                    setVoucherCodeInput(e.target.value);
+                    if (voucherCodeError) setVoucherCodeError("");
+                  }}
+                  placeholder="Masukkan Kode Voucher"
+                  className="flex-1 rounded-xl border border-gray-300 bg-white px-3.5 py-2 text-xs text-gray-900 placeholder-gray-400 focus:border-[#03AC0E] focus:outline-none"
+                />
+                <button
+                  type="submit"
+                  disabled={!voucherCodeInput.trim()}
+                  className="px-4 py-2 rounded-xl bg-[#03AC0E] hover:bg-[#02980C] disabled:bg-gray-200 disabled:text-gray-400 text-white text-xs font-bold transition-colors cursor-pointer shrink-0"
+                >
+                  Pakai
+                </button>
+              </form>
+              {voucherCodeError && (
+                <p className="mt-2 text-xs text-red-600">{voucherCodeError}</p>
+              )}
+            </div>
+
+            {/* Daftar Voucher */}
+            <div className="p-4 overflow-y-auto flex-1 space-y-3">
+              <p className="text-xs font-bold text-gray-900">Diskon</p>
+
+              <button
+                type="button"
+                disabled={!voucherAvailable}
+                onClick={() => {
+                  if (!voucherAvailable) return;
+                  setDraftUseVoucher((prev) => !prev);
+                }}
+                className={`w-full text-left flex items-stretch rounded-xl border overflow-hidden bg-white transition-all shadow-2xs ${
+                  !voucherAvailable
+                    ? "border-gray-200 opacity-60 cursor-not-allowed"
+                    : draftUseVoucher
+                    ? "border-[#03AC0E] ring-1 ring-[#03AC0E]/30 cursor-pointer"
+                    : "border-gray-200 hover:border-gray-300 cursor-pointer"
+                }`}
+              >
+                {/* Stub Kiri Bergigi */}
+                <div
+                  className={`relative w-26 sm:w-28 shrink-0 flex flex-col items-center justify-center px-2.5 py-4 text-white text-center ${
+                    voucherAvailable ? "bg-[#03AC0E]" : "bg-gray-400"
+                  }`}
+                >
+                  <div
+                    className="absolute left-0 top-0 bottom-0 w-1.5"
+                    style={{
+                      backgroundImage:
+                        "radial-gradient(circle at 0 6px, #F7F8FA 3px, transparent 3.5px)",
+                      backgroundSize: "6px 12px",
+                      backgroundRepeat: "repeat-y",
+                    }}
+                  />
+                  <Ticket className="w-6 h-6 mb-1" />
+                  <span className="text-[11px] font-extrabold tracking-wide leading-tight">
+                    DISKON 5%
+                  </span>
+                  <span className="text-[9.5px] font-medium text-white/90 mt-0.5 leading-tight">
+                    ULTAH TRYPEDIA
+                  </span>
+                </div>
+
+                {/* Isi Detail Voucher */}
+                <div className="flex-1 p-3.5 flex items-center justify-between gap-3 min-w-0">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-gray-900 leading-snug">
+                      Diskon 5% s.d. Rp 20.000
+                    </p>
+                    <p className="text-xs text-gray-600 mt-0.5">
+                      {BIRTHDAY_VOUCHER.title}
+                    </p>
+                    <span className="inline-block mt-1.5 px-2 py-0.5 rounded border border-[#03AC0E]/40 bg-[#EBF8EE] text-[#03AC0E] text-[10px] font-semibold">
+                      Berlaku 1x / Akun
+                    </span>
+                    <p className="text-[11px] text-gray-500 mt-1.5">
+                      {voucherExpired
+                        ? "Masa berlaku berakhir"
+                        : voucherUsed
+                        ? "Sudah digunakan"
+                        : "Hingga 05.12.2026"}
+                    </p>
+                  </div>
+
+                  {/* Radio Selector */}
+                  <div
+                    className={`w-5 h-5 rounded-full flex items-center justify-center shrink-0 transition-colors ${
+                      draftUseVoucher && voucherAvailable
+                        ? "bg-[#03AC0E] text-white"
+                        : "border-2 border-gray-300 bg-white"
+                    }`}
+                  >
+                    {draftUseVoucher && voucherAvailable && (
+                      <Check className="w-3.5 h-3.5 stroke-[3]" />
+                    )}
+                  </div>
+                </div>
+              </button>
+            </div>
+
+            {/* Footer Modal */}
+            <div className="p-4 bg-white border-t border-gray-200 space-y-3 shrink-0">
+              <div className="text-xs text-gray-600">
+                {draftUseVoucher && voucherAvailable ? (
+                  <>
+                    <span className="font-semibold text-gray-900 block">
+                      1 Voucher Dipilih.
+                    </span>
+                    <span>
+                      Diskon{" "}
+                      <strong className="text-[#03AC0E]">
+                        -{formatRupiah(potentialVoucherDiscount)}
+                      </strong>
+                    </span>
+                  </>
+                ) : (
+                  <span className="text-gray-500">0 Voucher Dipilih.</span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setUseVoucher(draftUseVoucher && voucherAvailable);
+                  setIsVoucherModalOpen(false);
+                }}
+                className="w-full bg-[#03AC0E] hover:bg-[#02980C] text-white font-bold py-3 rounded-xl text-sm transition-colors cursor-pointer"
+              >
+                OK
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Footer */}
       <Footer />
