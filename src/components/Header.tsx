@@ -67,10 +67,12 @@ export default function Header({
 
   const [cartCount,setActivityCartCount]=useState(0);
   const [notificationCount,setNotificationCount]=useState(0);
+  const [sellerOrderCount,setSellerOrderCount]=useState(0);
+  const [buyerOrderCount,setBuyerOrderCount]=useState(0);
   useEffect(()=>{
     if(!userKey||user?.role==='SUPERADMIN')return;
     let active=true;
-    const sync=async(force=false)=>{if(document.hidden)return;let value=summaryCache[userKey];if(force||!value||Date.now()-value.at>15000){let pending=summaryPending[userKey];if(!pending){pending=fetch('/api/account-summary').then(async r=>r.ok?r.json():null).then(data=>{if(data)summaryCache[userKey]={...data,at:Date.now()};return summaryCache[userKey];}).finally(()=>{delete summaryPending[userKey];});summaryPending[userKey]=pending;}value=await pending;}if(active&&value){if(value.isVerified!==user?.isVerified)window.dispatchEvent(new Event("trypedia_identity_change"));setWalletBalance(value.wallet);setCoinBalance(value.coin);setUnreadChatCount(value.unreadChat);setActivityCartCount(value.cartCount);setNotificationCount(value.unreadCount);}};
+    const sync=async(force=false)=>{if(document.hidden)return;let value=summaryCache[userKey];if(force||!value||Date.now()-value.at>15000){let pending=summaryPending[userKey];if(!pending){pending=fetch('/api/account-summary').then(async r=>r.ok?r.json():null).then(data=>{if(data)summaryCache[userKey]={...data,at:Date.now()};return summaryCache[userKey];}).finally(()=>{delete summaryPending[userKey];});summaryPending[userKey]=pending;}value=await pending;}if(active&&value){if(value.isVerified!==user?.isVerified)window.dispatchEvent(new Event("trypedia_identity_change"));setWalletBalance(value.wallet);setCoinBalance(value.coin);setUnreadChatCount(value.unreadChat);setActivityCartCount(value.cartCount);setNotificationCount(value.unreadCount);setSellerOrderCount(value.sellerOrderCount||0);setBuyerOrderCount(value.buyerOrderCount||0);}};
     sync().catch(()=>{});const timer=setInterval(()=>{sync().catch(()=>{});},30000);const invalidate=()=>{sync(true).catch(()=>{});};
     window.addEventListener('trypedia_wallet_change',invalidate);window.addEventListener('trypedia_activity_change',invalidate);window.addEventListener('focus',invalidate);
     return()=>{active=false;clearInterval(timer);window.removeEventListener('trypedia_wallet_change',invalidate);window.removeEventListener('trypedia_activity_change',invalidate);window.removeEventListener('focus',invalidate);};
@@ -205,11 +207,19 @@ export default function Header({
                   onClick={() => setIsUserMenuOpen(!isUserMenuOpen)}
                   className="flex items-center gap-2 pl-1 cursor-pointer hover:opacity-90"
                 >
-                  <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-tr from-[#03AC0E] to-emerald-400 text-white font-bold text-xs flex items-center justify-center border-2 border-white shadow-xs">
-                    {user.photoUrl ? (
-                      <img src={user.photoUrl} alt={user.name} className="w-full h-full object-cover" />
-                    ) : (
-                      user.avatar || "KN"
+                  <div className="relative">
+                    <div className="w-8 h-8 rounded-full overflow-hidden bg-gradient-to-tr from-[#03AC0E] to-emerald-400 text-white font-bold text-xs flex items-center justify-center border-2 border-white shadow-xs">
+                      {user.photoUrl ? (
+                        <img src={user.photoUrl} alt={user.name} className="w-full h-full object-cover" />
+                      ) : (
+                        user.avatar || "KN"
+                      )}
+                    </div>
+                    {(sellerOrderCount > 0 || buyerOrderCount > 0) && (
+                      <span
+                        className="absolute -top-0.5 -right-0.5 w-2.5 h-2.5 bg-[#EF144A] rounded-full border-2 border-white"
+                        aria-label="Ada aktivitas pesanan baru"
+                      />
                     )}
                   </div>
                   <div className="hidden lg:flex flex-col text-left">
@@ -246,19 +256,33 @@ export default function Header({
                       <Link
                         href="/orders"
                         onClick={() => setIsUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium text-gray-700 hover:bg-[#EBF8EE] hover:text-[#03AC0E] transition-colors"
+                        className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg font-medium text-gray-700 hover:bg-[#EBF8EE] hover:text-[#03AC0E] transition-colors"
                       >
-                        <Package className="w-4 h-4 text-gray-500" />
-                        <span>Pesanan Saya</span>
+                        <span className="flex items-center gap-2.5">
+                          <Package className="w-4 h-4 text-gray-500" />
+                          <span>Pesanan Saya</span>
+                        </span>
+                        {buyerOrderCount > 0 && (
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF144A] text-white text-[10px] font-bold">
+                            {buyerOrderCount}
+                          </span>
+                        )}
                       </Link>
 
                       <Link
                         href={user?.id ? `/store/${encodeURIComponent(user.id)}?tab=beranda` : "/seller"}
                         onClick={() => setIsUserMenuOpen(false)}
-                        className="flex items-center gap-2.5 px-3 py-2 rounded-lg font-medium text-gray-700 hover:bg-[#EBF8EE] hover:text-[#03AC0E] transition-colors"
+                        className="flex items-center justify-between gap-2.5 px-3 py-2 rounded-lg font-medium text-gray-700 hover:bg-[#EBF8EE] hover:text-[#03AC0E] transition-colors"
                       >
-                        <Store className="w-4 h-4 text-gray-500" />
-                        <span>Manajemen Toko</span>
+                        <span className="flex items-center gap-2.5">
+                          <Store className="w-4 h-4 text-gray-500" />
+                          <span>Manajemen Toko</span>
+                        </span>
+                        {sellerOrderCount > 0 && (
+                          <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 rounded-full bg-[#EF144A] text-white text-[10px] font-bold">
+                            {sellerOrderCount}
+                          </span>
+                        )}
                       </Link>
 
                       <Link
