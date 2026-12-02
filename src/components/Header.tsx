@@ -141,8 +141,8 @@ export default function Header({
                   className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg hover:bg-white hover:shadow-xs text-gray-700 hover:text-[#03AC0E] transition-all group"
                   title="Lihat Dompet Saya"
                 >
-                  <Wallet className="w-3.5 h-3.5 text-[#03AC0E] shrink-0" />
-                  <span className="font-bold text-[11px] sm:text-xs text-gray-800">
+                  <Wallet className={`w-3.5 h-3.5 shrink-0 ${walletBalance < 0 ? "text-red-600" : "text-[#03AC0E]"}`} />
+                  <span className={`font-bold text-[11px] sm:text-xs ${walletBalance < 0 ? "text-red-600" : "text-gray-800"}`}>
                     {formatRupiah(walletBalance)}
                   </span>
                 </Link>

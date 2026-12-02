@@ -11,6 +11,12 @@ import Footer from "@/components/Footer";
 import PinHandoverDemo from "@/components/PinHandoverDemo";
 import { compressAndUploadImage } from "@/lib/client-image";
 import {
+  BIRTHDAY_VOUCHER,
+  calculateBirthdayVoucherDiscount,
+  isBirthdayVoucherExpired,
+  type UserVoucherStatus,
+} from "@/lib/vouchers";
+import {
   ArrowLeft,
   ShieldCheck,
   Store,
@@ -40,6 +46,7 @@ import {
   Smartphone,
   AlertCircle,
   Coins,
+  Ticket,
   Upload,
   ImageIcon,
 } from "lucide-react";
@@ -252,6 +259,7 @@ interface CheckoutClientProps {
   initialAddresses: any[];
   initialWalletBalance: number | null;
   initialCoins: number | null;
+  initialVoucherStatus?: UserVoucherStatus | null;
 }
 
 function CheckoutContent({
@@ -264,6 +272,7 @@ function CheckoutContent({
   initialAddresses,
   initialWalletBalance,
   initialCoins,
+  initialVoucherStatus = null,
 }: CheckoutClientProps) {
   const searchParams = useSearchParams();
   const router = useRouter();
@@ -495,9 +504,32 @@ function CheckoutContent({
     setIsAddressPickerOpen(false);
   };
 
-  // Coins / Points states
+  // Coins / Points & Voucher states
   const [availableCoins, setAvailableCoins] = useState<number>(initialCoins ?? 0);
   const [useCoins, setUseCoins] = useState<boolean>(false);
+  const [voucherStatus, setVoucherStatus] = useState<UserVoucherStatus | null>(initialVoucherStatus ?? null);
+  const [useVoucher, setUseVoucher] = useState<boolean>(false);
+
+  useEffect(() => {
+    const targetUserId = user?.id || initialUserId;
+    if (!targetUserId) {
+      setVoucherStatus(null);
+      return;
+    }
+    if (initialUserId && targetUserId === initialUserId && initialVoucherStatus !== null) {
+      setVoucherStatus(initialVoucherStatus);
+      return;
+    }
+    fetch("/api/vouchers")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data?.success && data.birthdayVoucher) {
+          setVoucherStatus(data.birthdayVoucher);
+          if (!data.birthdayVoucher.available) setUseVoucher(false);
+        }
+      })
+      .catch(() => {});
+  }, [user?.id, initialUserId, initialVoucherStatus]);
 
   // Payment Method: only 'trypedia_wallet' | 'qris'
   const [paymentMethod, setPaymentMethod] = useState<"trypedia_wallet" | "qris">("trypedia_wallet");
@@ -653,15 +685,23 @@ function CheckoutContent({
 
   const deliveryQuote = deliveryPrice(sellerStore?.latitude, sellerStore?.longitude, selectedAddressItem?.latitude, selectedAddressItem?.longitude);
   const shippingFee = deliveryOption === "delivery" ? (deliveryQuote?.shippingFee ?? 0) : 0;
-  const checkoutDetails = {productId:product.id,deliveryOption,deliveryAddressId:selectedAddressItem?.id,codDate,codTime,shippingFee};
   const serviceFee = 2000;
   // Biaya Asuransi & Proteksi Barang: 0,5% dari harga barang, dihitung otomatis
   const insuranceFee = Math.round(product.buyPrice * 0.005);
 
-  const subtotalBeforeCoins = productPrice + shippingFee + serviceFee + insuranceFee;
-  const maxCoinsRedeemable = Math.min(availableCoins, subtotalBeforeCoins);
+  const voucherExpired = voucherStatus ? voucherStatus.expired : isBirthdayVoucherExpired();
+  const voucherUsed = voucherStatus ? voucherStatus.used : false;
+  const voucherAvailable = !voucherExpired && !voucherUsed && (voucherStatus ? voucherStatus.available : true);
+  const potentialVoucherDiscount = calculateBirthdayVoucherDiscount(productPrice);
+  const voucherDiscount = useVoucher && voucherAvailable ? potentialVoucherDiscount : 0;
+  const appliedVoucherCode = useVoucher && voucherAvailable ? BIRTHDAY_VOUCHER.code : null;
+
+  const checkoutDetails = {productId:product.id,deliveryOption,deliveryAddressId:selectedAddressItem?.id,codDate,codTime,shippingFee,voucherCode:appliedVoucherCode};
+
+  const subtotalAfterVoucher = Math.max(0, productPrice + shippingFee + serviceFee + insuranceFee - voucherDiscount);
+  const maxCoinsRedeemable = Math.min(availableCoins, subtotalAfterVoucher);
   const coinsDiscount = useCoins ? maxCoinsRedeemable : 0;
-  const totalPayment = Math.max(0, subtotalBeforeCoins - coinsDiscount);
+  const totalPayment = Math.max(0, subtotalAfterVoucher - coinsDiscount);
 
   // Handle Proof Upload
   const handleFileProofChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -763,6 +803,7 @@ function CheckoutContent({
           paymentProofUrl: proofUrl,
           paymentVerified: paymentMethod === "trypedia_wallet",
           rentDuration: orderType === "rent" ? duration : undefined,
+          voucherCode: appliedVoucherCode,
         }),
       });
 
@@ -1834,6 +1875,60 @@ function CheckoutContent({
                 Ringkasan Belanja
               </h2>
 
+              {/* Opsi Voucher Ultah TryPedia */}
+              <div
+                className={`p-3 rounded-xl border flex items-center justify-between gap-2.5 shadow-2xs transition-colors ${
+                  useVoucher && voucherAvailable
+                    ? "border-[#03AC0E]/40 bg-[#EBF8EE]"
+                    : "border-gray-200 bg-gray-50/70"
+                }`}
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <div
+                    className={`w-8 h-8 rounded-lg flex items-center justify-center shrink-0 shadow-xs ${
+                      voucherAvailable
+                        ? "bg-[#03AC0E] text-white"
+                        : "bg-gray-300 text-white"
+                    }`}
+                  >
+                    <Ticket className="w-4 h-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <span className="text-xs font-bold text-gray-900 block truncate">
+                      {BIRTHDAY_VOUCHER.title}
+                    </span>
+                    <span className="text-[11px] text-gray-600 block">
+                      {voucherExpired ? (
+                        "Masa berlaku berakhir"
+                      ) : voucherUsed ? (
+                        "Sudah digunakan"
+                      ) : (
+                        <>
+                          Diskon 5% maks. Rp 20.000 (<strong>-{formatRupiah(potentialVoucherDiscount)}</strong>) · Berakhir 5 Des 2026
+                        </>
+                      )}
+                    </span>
+                  </div>
+                </div>
+
+                <label
+                  className={`relative inline-flex items-center shrink-0 ${
+                    isLocked || !voucherAvailable
+                      ? "cursor-not-allowed opacity-50"
+                      : "cursor-pointer"
+                  }`}
+                >
+                  <input
+                    type="checkbox"
+                    checked={useVoucher && voucherAvailable}
+                    disabled={isLocked || !voucherAvailable}
+                    onChange={(e) => setUseVoucher(e.target.checked)}
+                    className="sr-only peer"
+                  />
+                  <div className="w-9 h-5 bg-gray-200 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-[#03AC0E] disabled:opacity-50"></div>
+                </label>
+              </div>
+
               {/* Opsi Tukarkan Koin TryPedia */}
               <div className="p-3 rounded-xl border border-amber-200/90 bg-gradient-to-r from-amber-50/80 to-yellow-50/60 flex items-center justify-between gap-2.5 shadow-2xs">
                 <div className="flex items-center gap-2.5 min-w-0">
@@ -1909,6 +2004,16 @@ function CheckoutContent({
                     {formatRupiah(insuranceFee)}
                   </span>
                 </div>
+
+                {useVoucher && voucherDiscount > 0 && (
+                  <div className="flex justify-between items-center text-[#03AC0E] font-bold">
+                    <span className="flex items-center gap-1">
+                      <Ticket className="w-3.5 h-3.5 text-[#03AC0E]" />
+                      <span>{BIRTHDAY_VOUCHER.title} (5%):</span>
+                    </span>
+                    <span>- {formatRupiah(voucherDiscount)}</span>
+                  </div>
+                )}
 
                 {useCoins && coinsDiscount > 0 && (
                   <div className="flex justify-between items-center text-[#03AC0E] font-bold">

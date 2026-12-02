@@ -5,6 +5,7 @@ import { walletPaymentId } from "@/lib/wallet-payment";
 import { maybeAutoCancelExpiredOrders, cancelExpiredQrisOrders } from "@/lib/orders-maintenance";
 import { persistDataUrlIfNeeded } from "@/lib/media";
 import { validateCheckout } from "@/lib/checkout-validation";
+import { validateVoucherForCheckout } from "@/lib/vouchers-server";
 
 export interface OrderItem {
   id?: string | number;
@@ -73,6 +74,7 @@ export async function POST(request: Request) {
       paymentProofUrl = null,
       paymentVerified = false,
       rentDuration = 3,
+      voucherCode = null,
     } = body;
 
     if (userId !== session.id) return NextResponse.json({success:false},{status:403});
@@ -90,6 +92,16 @@ export async function POST(request: Request) {
     }
     const derivedGross=Number(orderType==='buy'?sourceProduct.buy_price:rentDuration===1?sourceProduct.rent_price_daily:rentDuration===7?sourceProduct.rent_price_7d:sourceProduct.rent_price_3d);
     const feeCommission=orderType==='buy'?Math.round(Number(sourceProduct.buy_price)*0.02):0;
+
+    let appliedVoucherCode: string | null = null;
+    let appliedVoucherDiscount = 0;
+    try {
+      const validatedVoucher = await validateVoucherForCheckout(session.id, voucherCode, derivedGross, orderId);
+      appliedVoucherCode = validatedVoucher.voucherCode;
+      appliedVoucherDiscount = validatedVoucher.voucherDiscount;
+    } catch (error) {
+      return NextResponse.json({ success: false, message: error instanceof Error ? error.message : "Voucher tidak valid." }, { status: 400 });
+    }
 
     const calculatedSellerIncome = Math.max(0, derivedGross - feeCommission);
 
@@ -135,8 +147,8 @@ export async function POST(request: Request) {
         `INSERT INTO orders (
           order_id, user_id, user_name, product_id, product_title, product_image, seller_name,
           order_type, delivery_option, cod_location, cod_date, cod_time, cod_notes,
-          payment_method, total_price, seller_income, status, payment_proof_url, payment_verified, handover_pin, rent_duration, service_fee, insurance_fee, commission_fee, seller_id, shipping_fee, delivery_distance_km, delivery_address_id, created_at
-        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, CURRENT_TIMESTAMP)
+          payment_method, total_price, seller_income, status, payment_proof_url, payment_verified, handover_pin, rent_duration, service_fee, insurance_fee, commission_fee, seller_id, shipping_fee, delivery_distance_km, delivery_address_id, voucher_code, voucher_discount, created_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19, $20, $21, $22, $23, $24, $25, $26, $27, $28, $29, $30, CURRENT_TIMESTAMP)
         ON CONFLICT (order_id) DO UPDATE SET
           status = EXCLUDED.status,
           payment_proof_url = EXCLUDED.payment_proof_url,
@@ -171,6 +183,7 @@ export async function POST(request: Request) {
           rentDuration,
           feeService, feeInsurance, feeCommission, sourceProduct.seller_id,
           deliveryQuote.shippingFee, deliveryOption==='delivery'?deliveryQuote.distanceKm:null,deliveryOption==='delivery'?String(body.deliveryAddressId):null,
+          appliedVoucherCode, appliedVoucherDiscount,
         ]
       );
       if (!savedOrders.length) {
@@ -178,6 +191,9 @@ export async function POST(request: Request) {
         return NextResponse.json({ success: false, message: "Pesanan sudah diproses atau waktu pembayaran telah habis." }, { status: 409 });
       }
     } catch (dbErr: any) {
+      if (dbErr?.code === "23505") {
+        return NextResponse.json({ success: false, message: "Voucher Ultah TryPedia sudah pernah digunakan." }, { status: 409 });
+      }
       console.error("Could not save order to PostgreSQL:", dbErr.message);
       return NextResponse.json({ success: false, message: "Pesanan gagal disimpan. Silakan coba lagi." }, { status: 500 });
     }

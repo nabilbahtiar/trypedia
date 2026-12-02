@@ -1,5 +1,6 @@
 import CheckoutClient from "@/components/CheckoutClient";
 import { getServerSessionUser } from "@/lib/server-auth";
+import { getBirthdayVoucherStatus } from "@/lib/vouchers-server";
 import {
   getProductDetailBundle,
   getWalletBundleSSR,
@@ -23,13 +24,14 @@ export default async function CheckoutPage({
   ]);
 
   const userId = sessionUser?.id || null;
-  const [wallet, coins, addresses] = userId
+  const [wallet, coins, addresses, voucherStatus] = userId
     ? await Promise.all([
         getWalletBundleSSR(userId),
         getCoinsBundleSSR(userId),
         getUserAddressesSSR(userId),
+        getBirthdayVoucherStatus(userId).catch(() => null),
       ])
-    : [null, null, []];
+    : [null, null, [], null];
 
   return (
     <CheckoutClient
@@ -42,6 +44,7 @@ export default async function CheckoutPage({
       initialAddresses={addresses}
       initialWalletBalance={wallet?.balance ?? null}
       initialCoins={coins?.coins ?? null}
+      initialVoucherStatus={voucherStatus}
     />
   );
 }

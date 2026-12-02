@@ -248,7 +248,7 @@ export default function AdminFinanceClient({
               <AdminIdentity />
             ) : selected === "income" ? (
               <>
-                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
                   <div className="rounded-2xl border border-gray-200 bg-white p-5">
                     <p className="text-xs text-gray-500">Saldo Bersih Admin</p>
                     <p
@@ -275,6 +275,12 @@ export default function AdminFinanceClient({
                     <p className="text-xs text-gray-500">Komisi Penjualan (2%)</p>
                     <p className="mt-2 text-xl font-bold text-gray-900">
                       {money(Number(data.commissionIncome))}
+                    </p>
+                  </div>
+                  <div className="rounded-2xl border border-gray-200 bg-white p-5">
+                    <p className="text-xs text-gray-500">Subsidi Voucher</p>
+                    <p className="mt-2 text-xl font-bold text-red-600">
+                      {data.voucherSubsidy > 0 ? `- ${money(Number(data.voucherSubsidy))}` : money(0)}
                     </p>
                   </div>
                   <div className="rounded-2xl border border-gray-200 bg-white p-5">
@@ -786,7 +792,15 @@ export default function AdminFinanceClient({
               </label>
             ) : (
               <p className="text-sm text-gray-600">
-                Dana sebesar <strong>{money(claimReview.claim.requestedAmount)}</strong> akan dipotong dari saldo pendapatan admin dan langsung ditambahkan ke dompet penjual ({claimReview.claim.sellerName}).
+                {claimReview.claim.claimType === "LOST" ? (
+                  <>
+                    Dana sebesar <strong>{money(claimReview.claim.requestedAmount)}</strong> akan dipotong dari saldo admin ke dompet penjual ({claimReview.claim.sellerName}), dan saldo dompet pembeli ({claimReview.claim.buyerName}) akan dipotong sebesar nominal yang sama.
+                  </>
+                ) : (
+                  <>
+                    Dana sebesar <strong>{money(claimReview.claim.requestedAmount)}</strong> akan dipotong dari saldo pendapatan admin dan langsung ditambahkan ke dompet penjual ({claimReview.claim.sellerName}).
+                  </>
+                )}
               </p>
             )}
             {error && (

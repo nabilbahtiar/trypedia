@@ -1,10 +1,14 @@
 import { query } from "@/lib/db";
 import { deliveryPrice,scheduleError } from "@/lib/checkout-rules";
+import { validateVoucherForCheckout } from "@/lib/vouchers-server";
 
-export async function validateCheckout(userId:string,body:{productId:string;deliveryOption:string;deliveryAddressId?:string|number;codDate:string;codTime:string;shippingFee?:number}) {
+export async function validateCheckout(userId:string,body:{orderId?:string;productId:string;deliveryOption:string;deliveryAddressId?:string|number;codDate:string;codTime:string;shippingFee?:number;voucherCode?:string|null}) {
   const error=scheduleError(body.codDate,body.codTime);
   if(error)throw new Error(error);
   if(!['pickup','cod','delivery'].includes(body.deliveryOption))throw new Error('Pilih metode serah-terima.');
+  if(body.voucherCode){
+    await validateVoucherForCheckout(userId,body.voucherCode,undefined,body.orderId||null);
+  }
   let quote={distanceKm:0,shippingFee:0};
   if(body.deliveryOption==='delivery'){
     const [row]=await query(`SELECT a.latitude AS lat,a.longitude AS lng,d.latitude AS "toLat",d.longitude AS "toLng"

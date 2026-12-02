@@ -1,7 +1,7 @@
 const fs=require('fs'),assert=require('node:assert/strict'),{Client}=require('pg');
 for(const f of ['.env.local','.env'])if(fs.existsSync(f))process.loadEnvFile(f);
 const db=new Client({connectionString:process.env.DATABASE_URL||`postgresql://${process.env.DB_USER||'postgres'}:${encodeURIComponent(process.env.DB_PASSWORD||'postgres')}@${process.env.DB_HOST||'localhost'}:${process.env.DB_PORT||5432}/${process.env.DB_NAME||'trypedia_db'}`});
-const key='finance_'+Date.now(),buyer=key+'_b',seller=key+'_s',product=key+'_p',order=key+'_o',rejectedOrder=key+'_r';
+const key='finance_'+Date.now(),buyer=key+'_b',seller=key+'_s',product=key+'_p',order=key+'_o',rejectedOrder=key+'_r',voucherOrder=key+'_v';
 let buyerCookie='',adminCookie='';const requestIds=[];
 const proof='/api/media/proofs/finance-test.webp';
 async function api(path,method='GET',body,cookie=buyerCookie){const r=await fetch('http://localhost:3000'+path,{method,headers:{'Content-Type':'application/json','x-forwarded-for':key,cookie},body:body?JSON.stringify(body):undefined,signal:AbortSignal.timeout(20000)});return{status:r.status,data:await r.json(),response:r};}
@@ -32,7 +32,8 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  assert.equal((await api('/api/checkout/validate','POST',delivery)).status,400,'address change requires updated fee');
  await db.query('UPDATE user_addresses SET latitude=-8.16 WHERE user_id=$1',[buyer]);
  const checkoutPage=await fetch('http://localhost:3000/checkout?id='+product,{headers:{cookie:buyerCookie},signal:AbortSignal.timeout(20000)});
- assert.equal(checkoutPage.status,200);assert((await checkoutPage.text()).includes('Jadwal Serah-Terima'));
+ assert.equal(checkoutPage.status,200);const checkoutHtml=await checkoutPage.text();assert(checkoutHtml.includes('Jadwal Serah-Terima')&&checkoutHtml.includes('Voucher Ultah TryPedia'));
+ const initialVoucher=await api('/api/vouchers');assert.equal(initialVoucher.status,200);assert.equal(initialVoucher.data.birthdayVoucher.available,true,'birthday voucher available before use');
  assert.equal((await api('/api/admin/finance')).status,403,'customer cannot access admin');
  const baseline=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
  assert.equal(baseline.transactions.reduce((sum,row)=>sum+row.serviceFee,0),baseline.serviceIncome,'transaction service fees reconcile with summary');
@@ -103,9 +104,23 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  const approveClaims=await Promise.all([api('/api/admin/claims','POST',{id:lostClaim.data.claim.id,decision:'APPROVE'},adminCookie),api('/api/admin/claims','POST',{id:lostClaim.data.claim.id,decision:'APPROVE'},adminCookie)]);
  assert(approveClaims.every(r=>r.status===200));
  assert.equal(await balance(seller),1980000,'approved lost claim credits seller once');
+ assert.equal(await balance(buyer),-50000,'approved lost claim deducts buyer wallet once and allows negative balance');
+ const penaltyTx=(await db.query("SELECT amount,status FROM wallet_transactions WHERE id=$1 AND user_id=$2",['claim_penalty_'+lostClaim.data.claim.id,buyer])).rows[0];
+ assert(penaltyTx&&Number(penaltyTx.amount)===1000000&&penaltyTx.status==='SUCCESS','buyer penalty wallet transaction recorded');
  const postClaimFinance=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
  assert.equal(postClaimFinance.claimPayouts-preClaimFinance.claimPayouts,1000000,'claim payout recorded');
  assert.equal(preClaimFinance.netBalance-postClaimFinance.netBalance,1000000,'admin net balance deducted by claim payout');
+ // Birthday Voucher (5%, max 20k, 1x per user, borne by platform, reduces admin netBalance)
+ const vOrderRes=await api('/api/orders','POST',{...orderData,orderId:voucherOrder,orderType:'buy',totalPrice:987000,sellerIncome:1000000,paymentVerified:false,voucherCode:'ULTAH_TRYPEDIA_5'});
+ assert.equal(vOrderRes.status,200,JSON.stringify(vOrderRes.data));
+ const vRow=(await db.query('SELECT voucher_code,voucher_discount,seller_income FROM orders WHERE order_id=$1',[voucherOrder])).rows[0];
+ assert.equal(vRow.voucher_code,'ULTAH_TRYPEDIA_5');assert.equal(Number(vRow.voucher_discount),20000,'voucher capped at Rp 20.000');assert.equal(Number(vRow.seller_income),980000,'seller income untouched by voucher');
+ assert.equal((await api('/api/vouchers')).data.birthdayVoucher.available,false,'voucher marked used');
+ assert.equal((await api('/api/checkout/validate','POST',{...checkout,voucherCode:'ULTAH_TRYPEDIA_5'})).status,400,'second voucher use rejected');
+ await db.query("UPDATE orders SET payment_verified=true,status='SELESAI' WHERE order_id=$1",[voucherOrder]);
+ const postVoucherFinance=(await api('/api/admin/finance','GET',null,adminCookie)).data.data;
+ assert.equal(postVoucherFinance.voucherSubsidy-postClaimFinance.voucherSubsidy,20000,'voucher subsidy recorded in admin finance');
+ assert.equal(postVoucherFinance.netBalance-postClaimFinance.netBalance,(2000+5000+20000)-20000,'admin net balance reflects fees+commission minus voucher subsidy');
  await db.query("UPDATE orders SET status='DISEWA',seller_settled_amount=0 WHERE order_id=$1",[rejectedOrder]);
  const completed=await Promise.all([api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie),api('/api/seller/orders','PATCH',{orderId:rejectedOrder,action:'COMPLETE'},sellerCookie)]);
  assert(completed.every(r=>r.status===200),JSON.stringify(completed));
@@ -115,10 +130,10 @@ async function createRequest(kind,amount,extra={}){const result=await api('/api/
  assert(handovers.every(r=>r.status===200));assert.equal(await balance(seller),2988000,'direct purchase handover pays price minus 2% commission');
  console.log('PASS: signed admin/customer authorization, topup pending/approve/reject/expiry, duplicate approval protection, withdrawal reservation/idempotency/completion/rejection/overspending, ordinary QRIS admin approval/rejection, rent-to-own settlement, fee-only platform earnings, disabled legacy bypasses, persisted bank details and live wallet SSR.');
 }finally{
- await db.query('DELETE FROM order_claims WHERE order_id=ANY($1::text[])',[[order,rejectedOrder]]);
- await db.query("DELETE FROM admin_audit WHERE target_id=ANY($1::text[]) OR kind='CLAIM' AND target_id LIKE 'clm_%'",[[...requestIds,order,rejectedOrder]]);
+ await db.query('DELETE FROM order_claims WHERE order_id=ANY($1::text[])',[[order,rejectedOrder,voucherOrder]]);
+ await db.query("DELETE FROM admin_audit WHERE target_id=ANY($1::text[]) OR kind='CLAIM' AND target_id LIKE 'clm_%'",[[...requestIds,order,rejectedOrder,voucherOrder]]);
  await db.query("DELETE FROM notifications WHERE message LIKE $1 OR message LIKE $2",['%'+buyer+'%','%'+seller+'%']);
- await db.query('DELETE FROM orders WHERE order_id=ANY($1::text[])',[[order,rejectedOrder]]);
+ await db.query('DELETE FROM orders WHERE order_id=ANY($1::text[])',[[order,rejectedOrder,voucherOrder]]);
  await db.query('DELETE FROM wallet_requests WHERE user_id=$1',[buyer]);
  await db.query('DELETE FROM wallet_transactions WHERE user_id=ANY($1::text[])',[[buyer,seller]]);
  await db.query('DELETE FROM user_wallets WHERE user_id=ANY($1::text[])',[[buyer,seller]]);
